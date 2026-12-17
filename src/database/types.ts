@@ -285,12 +285,21 @@ export interface FinanceData {
   incomes?: FinanceIncomeEntry[];
 }
 
+export type TripActivityCategory =
+  | 'Transporte'
+  | 'Hotel'
+  | 'Restaurante'
+  | 'Passeio'
+  | 'Compras';
+
 export interface TripActivity {
   id: string;
   timeRange: string;
   title: string;
   address: string;
   estimatedCost: string;
+  numericCost?: number;
+  category?: TripActivityCategory;
   notes: string;
   completed: boolean;
   order: number;
@@ -305,11 +314,54 @@ export interface TripDay {
   activities: TripActivity[];
 }
 
+export type TripPackingCategory =
+  | 'Documentos'
+  | 'Eletrônicos'
+  | 'Roupas'
+  | 'Higiene'
+  | 'Saúde';
+
+export interface TripPackingItem {
+  id: string;
+  label: string;
+  category: TripPackingCategory;
+  checked: boolean;
+}
+
+export interface TripReservation {
+  id: string;
+  title: string;
+  code: string;
+  dateTime: string;
+  address: string;
+  notes: string;
+}
+
+export interface TripExtraExpense {
+  id: string;
+  title: string;
+  amount: number;
+  category?: string;
+}
+
 export interface Trip {
   id: string;
   title: string;
   dateRange: string;
   quickNotes: string;
+  origin?: string;
+  destination?: string;
+  departureDate?: string; // YYYY-MM-DD
+  departureTime?: string; // HH:mm
+  returnDate?: string; // YYYY-MM-DD
+  returnTime?: string; // HH:mm
+  transportCompany?: string;
+  bookingCode?: string;
+  budget?: number;
+  travelers?: number;
+  packingList?: TripPackingItem[];
+  reservations?: TripReservation[];
+  extraExpenses?: TripExtraExpense[];
   days: TripDay[];
   updatedAt: number;
 }

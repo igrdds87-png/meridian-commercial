@@ -1,66 +1,392 @@
-import { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Briefcase,
   Car,
   Check,
+  Copy,
   Edit3,
   MapPin,
   Plane,
   Plus,
-  Save,
   Trash2,
-  X,
 } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
-import { saveTrip } from '../../database/repositories';
-import { DEFAULT_INITIAL_TRIP } from '../../database/travelSeed';
-import type { Trip, TripActivity, TripDay } from '../../database/types';
+import { Dialog } from '../../components/Dialog';
+import { deleteTrip, saveTrip } from '../../database/repositories';
+import type {
+  Trip,
+  TripActivity,
+  TripActivityCategory,
+  TripDay,
+  TripExtraExpense,
+  TripPackingCategory,
+  TripPackingItem,
+  TripReservation,
+} from '../../database/types';
+import { formatCurrency, parseCurrencyInput } from '../finance/financeEngine';
+import { formatBrDate, getTodayStr } from '../../utils/dates';
 
-const EMPTY_TRIP: Trip = {
-  id: 'trip-default',
-  title: 'Minha Viagem',
-  dateRange: 'Em planejamento',
-  quickNotes: '',
-  days: [
-    {
-      id: 'day-1',
-      dayNumber: 1,
-      title: 'Dia 1',
-      date: '',
-      subtitle: 'Roteiro do dia',
-      activities: [],
-    },
-  ],
-  updatedAt: 0,
-};
+type TravelSubTab = 'home' | 'roteiro' | 'mala';
+
+const ACTIVITY_CATEGORIES: TripActivityCategory[] = [
+  'Transporte',
+  'Hotel',
+  'Restaurante',
+  'Passeio',
+  'Compras',
+];
+
+const PACKING_CATEGORIES: TripPackingCategory[] = [
+  'Documentos',
+  'Eletrônicos',
+  'Roupas',
+  'Higiene',
+  'Saúde',
+];
+
+const BASIC_PACKING_PRESET: Array<{ label: string; category: TripPackingCategory }> = [
+  { label: 'RG / CNH / Passaporte', category: 'Documentos' },
+  { label: 'Cartões e dinheiro', category: 'Documentos' },
+  { label: 'Comprovantes / reservas offline', category: 'Documentos' },
+  { label: 'Celular + carregador', category: 'Eletrônicos' },
+  { label: 'Power bank', category: 'Eletrônicos' },
+  { label: 'Fones de ouvido', category: 'Eletrônicos' },
+  { label: 'Mudas de roupa e peças íntimas', category: 'Roupas' },
+  { label: 'Calçado confortável', category: 'Roupas' },
+  { label: 'Escova e pasta de dente', category: 'Higiene' },
+  { label: 'Desodorante e protetor solar', category: 'Higiene' },
+  { label: 'Remédios de uso contínuo / analgésico', category: 'Saúde' },
+];
+
+function buildMapsUrl(address: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+}
+
+function buildUberUrl(address: string, nickname?: string): string {
+  const addr = encodeURIComponent(address);
+  const nick = encodeURIComponent(nickname || address);
+  return `https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[formatted_address]=${addr}&dropoff[nickname]=${nick}`;
+}
+
+function extractActivityNumericCost(act: TripActivity): number {
+  if (typeof act.numericCost === 'number' && Number.isFinite(act.numericCost) && act.numericCost > 0) {
+    return act.numericCost;
+  }
+  if (!act.estimatedCost) return 0;
+  const match = act.estimatedCost.match(/\d[\d.,]*/);
+  return match ? parseCurrencyInput(match[0]) : 0;
+}
+
+function buildDaysBetween(startIso?: string, endIso?: string, existingDays: TripDay[] = []): TripDay[] {
+  if (!startIso || !/^\d{4}-\d{2}-\d{2}$/.test(startIso)) {
+    return existingDays.length > 0
+      ? existingDays
+      : [
+          {
+            id: 'day-1',
+            dayNumber: 1,
+            title: 'Dia 1',
+            date: '',
+            subtitle: 'Roteiro do dia',
+            activities: [],
+          },
+        ];
+  }
+
+  const endValid = endIso && /^\d{4}-\d{2}-\d{2}$/.test(endIso) && endIso >= startIso ? endIso : startIso;
+  const [sy, sm, sd] = startIso.split('-').map(Number);
+  const [ey, em, ed] = endValid.split('-').map(Number);
+  const start = new Date(sy, sm - 1, sd);
+  const end = new Date(ey, em - 1, ed);
+  const diffDays = Math.min(45, Math.max(0, Math.round((end.getTime() - start.getTime()) / 86400000)));
+
+  const existingByDate = new Map(existingDays.filter((d) => d.date).map((d) => [d.date, d]));
+  const result: TripDay[] = [];
+
+  for (let i = 0; i <= diffDays; i += 1) {
+    const dt = new Date(sy, sm - 1, sd + i);
+    const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    const prev = existingByDate.get(iso) || existingDays[i];
+    result.push({
+      id: prev?.id || `day-${i + 1}`,
+      dayNumber: i + 1,
+      title: `Dia ${i + 1} · ${formatBrDate(iso)}`,
+      date: iso,
+      subtitle: prev?.subtitle || 'Roteiro do dia',
+      activities: prev?.activities || [],
+    });
+  }
+
+  return result;
+}
+
+function computeCountdown(departureDate?: string, returnDate?: string): string {
+  if (!departureDate || !/^\d{4}-\d{2}-\d{2}$/.test(departureDate)) {
+    return 'Defina as datas da viagem';
+  }
+  const today = getTodayStr();
+  const toUtc = (iso: string) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  const todayMs = toUtc(today);
+  const depMs = toUtc(departureDate);
+  const retMs =
+    returnDate && /^\d{4}-\d{2}-\d{2}$/.test(returnDate) && returnDate >= departureDate
+      ? toUtc(returnDate)
+      : depMs;
+
+  if (todayMs < depMs) {
+    const days = Math.round((depMs - todayMs) / 86400000);
+    return days === 1 ? 'Falta 1 dia' : `Faltam ${days} dias`;
+  }
+  if (todayMs <= retMs) {
+    const currentDay = Math.round((todayMs - depMs) / 86400000) + 1;
+    const totalDays = Math.round((retMs - depMs) / 86400000) + 1;
+    return `Em viagem · Dia ${currentDay} de ${totalDays}`;
+  }
+  return 'Viagem concluída';
+}
+
+function createBlankTrip(title = 'Minha Viagem'): Trip {
+  return {
+    id: `trip-${Date.now()}`,
+    title,
+    dateRange: 'Em planejamento',
+    quickNotes: '',
+    origin: '',
+    destination: '',
+    departureDate: '',
+    departureTime: '',
+    returnDate: '',
+    returnTime: '',
+    transportCompany: '',
+    bookingCode: '',
+    budget: 0,
+    travelers: 1,
+    packingList: [],
+    reservations: [],
+    extraExpenses: [],
+    days: [
+      {
+        id: 'day-1',
+        dayNumber: 1,
+        title: 'Dia 1',
+        date: '',
+        subtitle: 'Roteiro do dia',
+        activities: [],
+      },
+    ],
+    updatedAt: Date.now(),
+  };
+}
 
 export function TravelPage() {
   const { data, refreshData, showToast } = useApp();
-  const activeTrip: Trip = data.trips[0] || DEFAULT_INITIAL_TRIP || EMPTY_TRIP;
+  const trips = data.trips || [];
+
+  const [selectedTripId, setSelectedTripId] = useState<string>(() => trips[0]?.id || '');
+  const [activeTab, setActiveTab] = useState<TravelSubTab>('home');
+
+  const activeTrip: Trip = useMemo(() => {
+    if (trips.length === 0) return createBlankTrip();
+    return trips.find((t) => t.id === selectedTripId) || trips[0];
+  }, [trips, selectedTripId]);
+
+  const isPersisted = trips.some((t) => t.id === activeTrip.id);
 
   const [selectedDayId, setSelectedDayId] = useState<string>(activeTrip.days[0]?.id || 'day-1');
-  const [editingActId, setEditingActId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Partial<TripActivity>>({});
-  const [addingBlock, setAddingBlock] = useState(false);
-  const [newBlock, setNewBlock] = useState({
-    timeRange: '',
-    title: '',
-    address: '',
-    estimatedCost: '',
-    notes: '',
-  });
-  const [quickNotes, setQuickNotes] = useState(activeTrip.quickNotes || '');
 
   useEffect(() => {
-    setQuickNotes(activeTrip.quickNotes || '');
-  }, [activeTrip.id, activeTrip.quickNotes]);
+    if (trips.length > 0 && !trips.some((t) => t.id === selectedTripId)) {
+      setSelectedTripId(trips[0].id);
+    }
+  }, [trips, selectedTripId]);
 
   useEffect(() => {
     if (!activeTrip.days.some((d) => d.id === selectedDayId) && activeTrip.days[0]) {
       setSelectedDayId(activeTrip.days[0].id);
     }
   }, [activeTrip.days, selectedDayId]);
+
+  // Modal: Criar / Editar Viagem
+  const [tripModalOpen, setTripModalOpen] = useState(false);
+  const [editingTripMode, setEditingTripMode] = useState<'create' | 'edit'>('edit');
+  const [tripForm, setTripForm] = useState({
+    title: '',
+    origin: '',
+    destination: '',
+    departureDate: '',
+    departureTime: '',
+    returnDate: '',
+    returnTime: '',
+    transportCompany: '',
+    bookingCode: '',
+    budget: '',
+    travelers: '1',
+  });
+
+  // Modal: Item do Roteiro + Nominatim (OpenStreetMap gratuito)
+  const [actModalOpen, setActModalOpen] = useState(false);
+  const [editingActId, setEditingActId] = useState<string | null>(null);
+  const [actForm, setActForm] = useState({
+    title: '',
+    address: '',
+    timeRange: '',
+    category: 'Passeio' as TripActivityCategory,
+    cost: '',
+    notes: '',
+  });
+  const [addressSuggestions, setAddressSuggestions] = useState<string[]>([]);
+  const [searchingAddress, setSearchingAddress] = useState(false);
+  const nominatimTimerRef = useRef<number | null>(null);
+
+  // Mala & Reservas
+  const [newPackLabel, setNewPackLabel] = useState('');
+  const [newPackCategory, setNewPackCategory] = useState<TripPackingCategory>('Roupas');
+
+  const [resModalOpen, setResModalOpen] = useState(false);
+  const [resForm, setResForm] = useState({
+    title: '',
+    code: '',
+    dateTime: '',
+    address: '',
+    notes: '',
+  });
+
+  const [expTitle, setExpTitle] = useState('');
+  const [expAmount, setExpAmount] = useState('');
+
+  const persistTrip = async (next: Trip, toastMsg?: string) => {
+    await saveTrip({ ...next, updatedAt: Date.now() });
+    setSelectedTripId(next.id);
+    await refreshData();
+    if (toastMsg) showToast(toastMsg, 'success');
+  };
+
+  const copyText = async (text: string, label = 'Código copiado.') => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(label, 'success');
+    } catch {
+      showToast('Não foi possível copiar automaticamente.', 'warning');
+    }
+  };
+
+  /* ==================== VIAGEM: CRIAR / EDITAR / EXCLUIR ==================== */
+  const openTripModal = (mode: 'create' | 'edit') => {
+    setEditingTripMode(mode);
+    if (mode === 'create') {
+      setTripForm({
+        title: '',
+        origin: '',
+        destination: '',
+        departureDate: '',
+        departureTime: '',
+        returnDate: '',
+        returnTime: '',
+        transportCompany: '',
+        bookingCode: '',
+        budget: '',
+        travelers: '1',
+      });
+    } else {
+      setTripForm({
+        title: activeTrip.title || '',
+        origin: activeTrip.origin || '',
+        destination: activeTrip.destination || '',
+        departureDate: activeTrip.departureDate || '',
+        departureTime: activeTrip.departureTime || '',
+        returnDate: activeTrip.returnDate || '',
+        returnTime: activeTrip.returnTime || '',
+        transportCompany: activeTrip.transportCompany || '',
+        bookingCode: activeTrip.bookingCode || '',
+        budget: activeTrip.budget ? String(activeTrip.budget).replace('.', ',') : '',
+        travelers: String(activeTrip.travelers || 1),
+      });
+    }
+    setTripModalOpen(true);
+  };
+
+  const handleSaveTripForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = tripForm.title.trim() || tripForm.destination.trim() || 'Minha Viagem';
+    const depDate = tripForm.departureDate.trim();
+    const retDate = tripForm.returnDate.trim();
+    const dateRange =
+      depDate && retDate
+        ? `${formatBrDate(depDate)} a ${formatBrDate(retDate)}`
+        : depDate
+          ? formatBrDate(depDate)
+          : 'Em planejamento';
+
+    const base = editingTripMode === 'create' ? createBlankTrip(title) : activeTrip;
+    const nextDays = buildDaysBetween(depDate, retDate, base.days);
+
+    const nextTrip: Trip = {
+      ...base,
+      title,
+      dateRange,
+      origin: tripForm.origin.trim(),
+      destination: tripForm.destination.trim(),
+      departureDate: depDate,
+      departureTime: tripForm.departureTime.trim(),
+      returnDate: retDate,
+      returnTime: tripForm.returnTime.trim(),
+      transportCompany: tripForm.transportCompany.trim(),
+      bookingCode: tripForm.bookingCode.trim().toUpperCase(),
+      budget: parseCurrencyInput(tripForm.budget),
+      travelers: Math.max(1, parseInt(tripForm.travelers, 10) || 1),
+      days: nextDays,
+      updatedAt: Date.now(),
+    };
+
+    await persistTrip(
+      nextTrip,
+      editingTripMode === 'create' ? 'Nova viagem criada.' : 'Dados da viagem salvos.'
+    );
+    setTripModalOpen(false);
+  };
+
+  const handleDeleteCurrentTrip = async () => {
+    if (!isPersisted) return;
+    await deleteTrip(activeTrip.id);
+    await refreshData();
+    showToast('Viagem removida.', 'info');
+  };
+
+  /* ==================== ROTEIRO: NOMINATIM + CRUD ==================== */
+  const handleAddressChange = (val: string) => {
+    setActForm((prev) => ({ ...prev, address: val }));
+    if (nominatimTimerRef.current) window.clearTimeout(nominatimTimerRef.current);
+    const q = val.trim();
+    if (q.length < 4) {
+      setAddressSuggestions([]);
+      setSearchingAddress(false);
+      return;
+    }
+    setSearchingAddress(true);
+    nominatimTimerRef.current = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&limit=4&q=${encodeURIComponent(q)}`,
+          { headers: { Accept: 'application/json' } }
+        );
+        if (!res.ok) throw new Error('offline');
+        const list = (await res.json()) as Array<{ display_name?: string }>;
+        setAddressSuggestions(
+          list.map((item) => String(item.display_name || '')).filter(Boolean)
+        );
+      } catch {
+        setAddressSuggestions([]);
+      } finally {
+        setSearchingAddress(false);
+      }
+    }, 500);
+  };
 
   const currentDay: TripDay | undefined = useMemo(
     () => activeTrip.days.find((d) => d.id === selectedDayId) || activeTrip.days[0],
@@ -72,25 +398,38 @@ export function TravelPage() {
     [currentDay]
   );
 
-  const totalStats = useMemo(() => {
-    let total = 0;
-    let done = 0;
-    for (const d of activeTrip.days) {
-      for (const a of d.activities) {
-        total += 1;
-        if (a.completed) done += 1;
-      }
+  const openActivityModal = (act?: TripActivity) => {
+    setAddressSuggestions([]);
+    if (act) {
+      setEditingActId(act.id);
+      const num = extractActivityNumericCost(act);
+      setActForm({
+        title: act.title || '',
+        address: act.address || '',
+        timeRange: act.timeRange || '',
+        category: act.category || 'Passeio',
+        cost: num > 0 ? String(num).replace('.', ',') : '',
+        notes: act.notes || '',
+      });
+    } else {
+      setEditingActId(null);
+      setActForm({
+        title: '',
+        address: '',
+        timeRange: '',
+        category: 'Passeio',
+        cost: '',
+        notes: '',
+      });
     }
-    return { total, done };
-  }, [activeTrip.days]);
-
-  const persistTrip = async (next: Trip, toastMsg?: string) => {
-    await saveTrip(next);
-    await refreshData();
-    if (toastMsg) showToast(toastMsg, 'success');
+    setActModalOpen(true);
   };
 
-  const updateDayActivities = async (dayId: string, updater: (acts: TripActivity[]) => TripActivity[], toastMsg?: string) => {
+  const updateDayActivities = async (
+    dayId: string,
+    updater: (acts: TripActivity[]) => TripActivity[],
+    toastMsg?: string
+  ) => {
     const nextTrip: Trip = {
       ...activeTrip,
       days: activeTrip.days.map((d) =>
@@ -105,478 +444,1302 @@ export function TravelPage() {
     await persistTrip(nextTrip, toastMsg);
   };
 
-  const handleToggleCompleted = async (actId: string) => {
-    if (!currentDay) return;
-    await updateDayActivities(currentDay.id, (acts) =>
-      acts.map((a) => (a.id === actId ? { ...a, completed: !a.completed } : a))
-    );
-  };
-
-  const handleStartEdit = (act: TripActivity) => {
-    setEditingActId(act.id);
-    setDraft({
-      timeRange: act.timeRange,
-      title: act.title,
-      address: act.address,
-      estimatedCost: act.estimatedCost,
-      notes: act.notes,
-    });
-  };
-
-  const handleSaveEdit = async () => {
-    if (!currentDay || !editingActId) return;
-    await updateDayActivities(
-      currentDay.id,
-      (acts) =>
-        acts.map((a) =>
-          a.id === editingActId
-            ? {
-                ...a,
-                timeRange: (draft.timeRange || '').trim(),
-                title: (draft.title || a.title).trim(),
-                address: (draft.address || '').trim(),
-                estimatedCost: (draft.estimatedCost || '').trim(),
-                notes: (draft.notes || '').trim(),
-              }
-            : a
-        ),
-      'Bloco atualizado e sincronizado.'
-    );
-    setEditingActId(null);
-    setDraft({});
-  };
-
-  const handleMove = async (actId: string, dir: -1 | 1) => {
-    if (!currentDay) return;
-    await updateDayActivities(currentDay.id, (acts) => {
-      const ordered = [...acts].sort((a, b) => a.order - b.order);
-      const idx = ordered.findIndex((a) => a.id === actId);
-      const target = idx + dir;
-      if (idx < 0 || target < 0 || target >= ordered.length) return ordered;
-      [ordered[idx], ordered[target]] = [ordered[target], ordered[idx]];
-      return ordered;
-    });
-  };
-
-  const handleDeleteActivity = async (actId: string) => {
-    if (!currentDay) return;
-    await updateDayActivities(
-      currentDay.id,
-      (acts) => acts.filter((a) => a.id !== actId),
-      'Bloco removido.'
-    );
-  };
-
-  const handleAddBlock = async (e: React.FormEvent) => {
+  const handleSaveActivity = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentDay || !newBlock.title.trim()) return;
-    const item: TripActivity = {
-      id: `act-${Date.now()}`,
-      timeRange: newBlock.timeRange.trim() || 'Horário livre',
-      title: newBlock.title.trim(),
-      address: newBlock.address.trim(),
-      estimatedCost: newBlock.estimatedCost.trim(),
-      notes: newBlock.notes.trim(),
-      completed: false,
-      order: currentDay.activities.length,
-    };
-    await updateDayActivities(currentDay.id, (acts) => [...acts, item], 'Novo bloco adicionado.');
-    setNewBlock({ timeRange: '', title: '', address: '', estimatedCost: '', notes: '' });
-    setAddingBlock(false);
+    if (!currentDay || !actForm.title.trim()) return;
+    const numCost = parseCurrencyInput(actForm.cost);
+    const estCostStr = numCost > 0 ? formatCurrency(numCost) : '';
+
+    if (editingActId) {
+      await updateDayActivities(
+        currentDay.id,
+        (acts) =>
+          acts.map((a) =>
+            a.id === editingActId
+              ? {
+                  ...a,
+                  title: actForm.title.trim(),
+                  address: actForm.address.trim(),
+                  timeRange: actForm.timeRange.trim() || 'Horário livre',
+                  category: actForm.category,
+                  numericCost: numCost,
+                  estimatedCost: estCostStr,
+                  notes: actForm.notes.trim(),
+                }
+              : a
+          ),
+        'Item do roteiro atualizado.'
+      );
+    } else {
+      const novo: TripActivity = {
+        id: `act-${Date.now()}`,
+        title: actForm.title.trim(),
+        address: actForm.address.trim(),
+        timeRange: actForm.timeRange.trim() || 'Horário livre',
+        category: actForm.category,
+        numericCost: numCost,
+        estimatedCost: estCostStr,
+        notes: actForm.notes.trim(),
+        completed: false,
+        order: currentDay.activities.length,
+      };
+      await updateDayActivities(currentDay.id, (acts) => [...acts, novo], 'Item adicionado ao roteiro.');
+    }
+    setActModalOpen(false);
   };
 
-  const handleAddDay = async () => {
+  const handleAddExtraDay = async () => {
     const nextNum = activeTrip.days.length + 1;
     const newDay: TripDay = {
       id: `day-${Date.now()}`,
       dayNumber: nextNum,
       title: `Dia ${nextNum}`,
       date: '',
-      subtitle: 'Novo dia de roteiro',
+      subtitle: 'Dia extra',
       activities: [],
     };
-    await persistTrip(
-      { ...activeTrip, days: [...activeTrip.days, newDay] },
-      `Dia ${nextNum} adicionado ao roteiro.`
-    );
+    await persistTrip({ ...activeTrip, days: [...activeTrip.days, newDay] }, `Dia ${nextNum} adicionado.`);
     setSelectedDayId(newDay.id);
   };
 
-  const handleSaveNotes = async () => {
-    await persistTrip({ ...activeTrip, quickNotes }, 'Notas rápidas da viagem salvas.');
+  /* ==================== MALA, RESERVAS & GASTOS EXTRAS ==================== */
+  const packingList = activeTrip.packingList || [];
+  const reservations = activeTrip.reservations || [];
+  const extraExpenses = activeTrip.extraExpenses || [];
+
+  const handleGenerateBasicPacking = async () => {
+    const existingLower = new Set(packingList.map((i) => i.label.toLowerCase()));
+    const added: TripPackingItem[] = BASIC_PACKING_PRESET.filter(
+      (p) => !existingLower.has(p.label.toLowerCase())
+    ).map((p, idx) => ({
+      id: `pack-${Date.now()}-${idx}`,
+      label: p.label,
+      category: p.category,
+      checked: false,
+    }));
+    if (added.length === 0) {
+      showToast('A lista básica já está preenchida.', 'info');
+      return;
+    }
+    await persistTrip(
+      { ...activeTrip, packingList: [...packingList, ...added] },
+      `${added.length} itens básicos adicionados à mala.`
+    );
   };
+
+  const handleAddPackingItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const label = newPackLabel.trim();
+    if (!label) return;
+    const item: TripPackingItem = {
+      id: `pack-${Date.now()}`,
+      label,
+      category: newPackCategory,
+      checked: false,
+    };
+    setNewPackLabel('');
+    await persistTrip({ ...activeTrip, packingList: [...packingList, item] });
+  };
+
+  const handleTogglePacking = async (id: string) => {
+    const next = packingList.map((i) => (i.id === id ? { ...i, checked: !i.checked } : i));
+    await persistTrip({ ...activeTrip, packingList: next });
+  };
+
+  const handleDeletePacking = async (id: string) => {
+    await persistTrip({ ...activeTrip, packingList: packingList.filter((i) => i.id !== id) });
+  };
+
+  const handleSaveReservation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resForm.title.trim()) return;
+    const item: TripReservation = {
+      id: `res-${Date.now()}`,
+      title: resForm.title.trim(),
+      code: resForm.code.trim().toUpperCase(),
+      dateTime: resForm.dateTime.trim(),
+      address: resForm.address.trim(),
+      notes: resForm.notes.trim(),
+    };
+    setResForm({ title: '', code: '', dateTime: '', address: '', notes: '' });
+    setResModalOpen(false);
+    await persistTrip({ ...activeTrip, reservations: [item, ...reservations] }, 'Reserva salva offline.');
+  };
+
+  const handleDeleteReservation = async (id: string) => {
+    await persistTrip(
+      { ...activeTrip, reservations: reservations.filter((r) => r.id !== id) },
+      'Reserva removida.'
+    );
+  };
+
+  const handleAddExtraExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = expTitle.trim();
+    const amount = parseCurrencyInput(expAmount);
+    if (!title || amount <= 0) return;
+    const item: TripExtraExpense = { id: `texp-${Date.now()}`, title, amount };
+    setExpTitle('');
+    setExpAmount('');
+    await persistTrip(
+      { ...activeTrip, extraExpenses: [item, ...extraExpenses] },
+      'Gasto adicionado ao orçamento.'
+    );
+  };
+
+  const handleDeleteExtraExpense = async (id: string) => {
+    await persistTrip({
+      ...activeTrip,
+      extraExpenses: extraExpenses.filter((x) => x.id !== id),
+    });
+  };
+
+  /* ==================== CÁLCULOS HOME ==================== */
+  const countdownText = useMemo(
+    () => computeCountdown(activeTrip.departureDate, activeTrip.returnDate),
+    [activeTrip.departureDate, activeTrip.returnDate]
+  );
+
+  const itinerarySpent = useMemo(() => {
+    let total = 0;
+    for (const d of activeTrip.days) {
+      for (const a of d.activities) {
+        total += extractActivityNumericCost(a);
+      }
+    }
+    return Math.round(total * 100) / 100;
+  }, [activeTrip.days]);
+
+  const extraSpent = useMemo(
+    () => Math.round(extraExpenses.reduce((acc, x) => acc + (Number(x.amount) || 0), 0) * 100) / 100,
+    [extraExpenses]
+  );
+
+  const totalSpent = Math.round((itinerarySpent + extraSpent) * 100) / 100;
+  const budget = Number(activeTrip.budget) || 0;
+  const travelers = Math.max(1, Number(activeTrip.travelers) || 1);
+  const budgetPct = budget > 0 ? Math.min(100, Math.round((totalSpent / budget) * 100)) : 0;
+
+  const nextPendingActivity = useMemo(() => {
+    for (const d of activeTrip.days) {
+      const pending = [...d.activities]
+        .sort((a, b) => a.order - b.order)
+        .find((a) => !a.completed);
+      if (pending) return { day: d, activity: pending };
+    }
+    return null;
+  }, [activeTrip.days]);
+
+  const packingCheckedCount = packingList.filter((i) => i.checked).length;
+  const packingPct =
+    packingList.length > 0 ? Math.round((packingCheckedCount / packingList.length) * 100) : 0;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      {/* Cabeçalho da Viagem */}
+      {/* Cabeçalho + Seletor de múltiplas viagens */}
       <div className="module-header" style={{ marginBottom: 0 }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Plane size={18} color="var(--accent-bronze)" />
-            <h1 className="module-title" style={{ margin: 0 }}>
-              {activeTrip.title}
-            </h1>
-          </div>
+          <h1 className="module-title">Viagem</h1>
           <p className="module-subtitle">
-            {activeTrip.dateRange} · {totalStats.done}/{totalStats.total} etapas concluídas
+            {activeTrip.title} · {activeTrip.dateRange}
           </p>
         </div>
 
-        <button type="button" className="btn btn-secondary" onClick={() => void handleAddDay()}>
-          <Plus size={14} />
-          <span>Adicionar Dia {activeTrip.days.length + 1}</span>
-        </button>
+        <div className="module-actions">
+          {trips.length > 1 && (
+            <select
+              className="input"
+              aria-label="Selecionar viagem"
+              value={activeTrip.id}
+              onChange={(e) => setSelectedTripId(e.target.value)}
+              style={{ minHeight: 36, maxWidth: 190 }}
+            >
+              {trips.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+          )}
+          <button type="button" className="btn btn-secondary" onClick={() => openTripModal('edit')}>
+            <Edit3 size={14} />
+            <span>Editar</span>
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => openTripModal('create')}>
+            <Plus size={15} />
+            <span>Nova viagem</span>
+          </button>
+        </div>
       </div>
 
-      {/* Seletor de Dias */}
-      <div className="travel-days-bar" role="tablist" aria-label="Dias do roteiro">
-        {activeTrip.days.map((d) => (
+      {/* Sub-abas: Home / Roteiro / Mala & Reservas */}
+      <div className="fin-tabs" role="tablist" aria-label="Visões de Viagem">
+        {(
+          [
+            { id: 'home', label: 'Home' },
+            { id: 'roteiro', label: 'Roteiro' },
+            { id: 'mala', label: 'Mala & Reservas' },
+          ] as const
+        ).map((tab) => (
           <button
-            key={d.id}
+            key={tab.id}
             type="button"
             role="tab"
-            aria-selected={currentDay?.id === d.id}
-            className={`tab-btn ${currentDay?.id === d.id ? 'active' : ''}`}
-            onClick={() => {
-              setSelectedDayId(d.id);
-              setEditingActId(null);
-              setAddingBlock(false);
-            }}
+            aria-selected={activeTab === tab.id}
+            className={`fin-tab-btn ${activeTab === tab.id ? 'active' : ''}`}
+            onClick={() => setActiveTab(tab.id)}
           >
-            <span>Dia {d.dayNumber}</span>
+            {tab.label}
           </button>
         ))}
       </div>
 
-      {/* Conteúdo do Dia Selecionado */}
-      {currentDay && (
-        <section className="card" style={{ padding: 20 }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-              flexWrap: 'wrap',
-              marginBottom: 16,
-            }}
-          >
-            <div>
-              <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 600 }}>{currentDay.title}</h2>
-              {currentDay.subtitle && (
-                <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: 'var(--accent-bronze)' }}>
-                  {currentDay.subtitle}
-                </p>
+      {/* ==================== SUB-ABA 1: HOME ==================== */}
+      {activeTab === 'home' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {/* Cartão de Embarque + Contagem Regressiva */}
+          <section className="card fin-panel" style={{ padding: 20 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+                marginBottom: 14,
+              }}
+            >
+              <span className="badge badge-accent">{countdownText}</span>
+              {activeTrip.transportCompany && (
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  {activeTrip.transportCompany}
+                </span>
               )}
             </div>
 
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+                paddingBottom: 14,
+                borderBottom: '1px solid var(--border-subtle)',
+              }}
+            >
+              <div>
+                <div className="fin-eyebrow">Origem</div>
+                <div style={{ fontSize: '1.15rem', fontWeight: 600 }}>
+                  {activeTrip.origin || 'A definir'}
+                </div>
+              </div>
+              <Plane size={18} color="var(--accent-bronze)" />
+              <div style={{ textAlign: 'right' }}>
+                <div className="fin-eyebrow">Destino</div>
+                <div style={{ fontSize: '1.15rem', fontWeight: 600 }}>
+                  {activeTrip.destination || activeTrip.title}
+                </div>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+                gap: 12,
+                marginTop: 14,
+              }}
+            >
+              <div>
+                <div className="fin-eyebrow">Ida</div>
+                <div className="fin-num" style={{ fontSize: '0.88rem', fontWeight: 600 }}>
+                  {activeTrip.departureDate ? formatBrDate(activeTrip.departureDate) : '—'}
+                  {activeTrip.departureTime ? ` · ${activeTrip.departureTime}` : ''}
+                </div>
+              </div>
+              <div>
+                <div className="fin-eyebrow">Volta</div>
+                <div className="fin-num" style={{ fontSize: '0.88rem', fontWeight: 600 }}>
+                  {activeTrip.returnDate ? formatBrDate(activeTrip.returnDate) : '—'}
+                  {activeTrip.returnTime ? ` · ${activeTrip.returnTime}` : ''}
+                </div>
+              </div>
+              <div>
+                <div className="fin-eyebrow">Localizador</div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <strong className="fin-num" style={{ fontSize: '0.9rem' }}>
+                    {activeTrip.bookingCode || '—'}
+                  </strong>
+                  {activeTrip.bookingCode && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ minHeight: 26, padding: '0 8px', fontSize: '0.72rem' }}
+                      onClick={() => void copyText(activeTrip.bookingCode || '', 'Localizador copiado.')}
+                    >
+                      <Copy size={12} />
+                      <span>Copiar</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Orçamento da Viagem */}
+          <section className="card fin-panel" style={{ padding: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+              <span className="fin-eyebrow">Orçamento da viagem</span>
+              <span className="fin-num" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                {travelers} {travelers === 1 ? 'viajante' : 'viajantes'}
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 8, gap: 12, flexWrap: 'wrap' }}>
+              <strong className="fin-num" style={{ fontSize: '1.45rem' }}>
+                {formatCurrency(totalSpent)}
+              </strong>
+              <span className="fin-num" style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                de {budget > 0 ? formatCurrency(budget) : 'orçamento não definido'}
+              </span>
+            </div>
+
+            {budget > 0 && (
+              <div className="fin-flow-track" style={{ marginTop: 12 }}>
+                <div className="fin-flow-paid" style={{ width: `${budgetPct}%` }} />
+              </div>
+            )}
+
+            {travelers > 1 && totalSpent > 0 && (
+              <div style={{ marginTop: 10, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                Valor por pessoa ({travelers}x):{' '}
+                <strong className="fin-num" style={{ color: 'var(--text-primary)' }}>
+                  {formatCurrency(totalSpent / travelers)}
+                </strong>
+              </div>
+            )}
+          </section>
+
+          {/* Próximo no Roteiro */}
+          <section className="card fin-panel" style={{ padding: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <span className="fin-eyebrow">Próximo no roteiro</span>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ minHeight: 28, fontSize: '0.76rem', padding: '0 6px' }}
+                onClick={() => setActiveTab('roteiro')}
+              >
+                Ver roteiro completo
+              </button>
+            </div>
+
+            {nextPendingActivity ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: '0.96rem' }}>{nextPendingActivity.activity.title}</strong>
+                    {nextPendingActivity.activity.category && (
+                      <span className="badge">{nextPendingActivity.activity.category}</span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 3 }}>
+                    {nextPendingActivity.day.title}
+                    {nextPendingActivity.activity.timeRange ? ` · ${nextPendingActivity.activity.timeRange}` : ''}
+                    {nextPendingActivity.activity.address ? ` · ${nextPendingActivity.activity.address}` : ''}
+                  </div>
+                </div>
+
+                {nextPendingActivity.activity.address && (
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <a
+                      href={buildMapsUrl(nextPendingActivity.activity.address)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-secondary"
+                      style={{ minHeight: 34, fontSize: '0.78rem', padding: '0 12px' }}
+                    >
+                      <MapPin size={14} />
+                      <span>Maps</span>
+                    </a>
+                    <a
+                      href={buildUberUrl(
+                        nextPendingActivity.activity.address,
+                        nextPendingActivity.activity.title
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-secondary"
+                      style={{ minHeight: 34, fontSize: '0.78rem', padding: '0 12px' }}
+                    >
+                      <Car size={14} />
+                      <span>Uber</span>
+                    </a>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                Nenhum item pendente no roteiro. Adicione passeios, hotéis ou voos na aba Roteiro.
+              </p>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* ==================== SUB-ABA 2: ROTEIRO ==================== */}
+      {activeTab === 'roteiro' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {/* Seletor de Dias */}
+          <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
+            {activeTrip.days.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                className={`btn ${d.id === currentDay?.id ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ minHeight: 34, fontSize: '0.78rem', whiteSpace: 'nowrap', flexShrink: 0 }}
+                onClick={() => setSelectedDayId(d.id)}
+              >
+                {d.title}
+              </button>
+            ))}
             <button
               type="button"
-              className="btn btn-primary"
-              onClick={() => setAddingBlock((v) => !v)}
+              className="btn btn-ghost"
+              style={{ minHeight: 34, fontSize: '0.78rem', whiteSpace: 'nowrap', flexShrink: 0 }}
+              onClick={() => void handleAddExtraDay()}
             >
               <Plus size={14} />
-              <span>Novo bloco</span>
+              <span>Dia extra</span>
             </button>
           </div>
 
-          {/* Formulário de Novo Bloco */}
-          {addingBlock && (
-            <form
-              onSubmit={(e) => void handleAddBlock(e)}
-              className="travel-inline-form"
-              style={{ marginBottom: 16 }}
-            >
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <input
-                  type="text"
-                  className="input"
-                  placeholder="Horário (ex.: 12h15)"
-                  value={newBlock.timeRange}
-                  onChange={(e) => setNewBlock((p) => ({ ...p, timeRange: e.target.value }))}
-                  style={{ flex: '0 1 150px' }}
-                />
-                <input
-                  type="text"
-                  className="input"
-                  placeholder="Título da atividade *"
-                  required
-                  value={newBlock.title}
-                  onChange={(e) => setNewBlock((p) => ({ ...p, title: e.target.value }))}
-                  style={{ flex: '1 1 220px' }}
-                />
+          <section className="card" style={{ overflow: 'hidden' }}>
+            <div className="fin-list-header">
+              <div>
+                <span className="fin-eyebrow">{currentDay?.title || 'Dia 1'}</span>
+                <span style={{ marginLeft: 8, fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                  {sortedActivities.length} {sortedActivities.length === 1 ? 'item' : 'itens'}
+                </span>
               </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <input
-                  type="text"
-                  className="input"
-                  placeholder="Endereço completo (para Maps e Uber)"
-                  value={newBlock.address}
-                  onChange={(e) => setNewBlock((p) => ({ ...p, address: e.target.value }))}
-                  style={{ flex: '2 1 240px' }}
-                />
-                <input
-                  type="text"
-                  className="input"
-                  placeholder="Custo estimado (ex.: R$ 69/pessoa)"
-                  value={newBlock.estimatedCost}
-                  onChange={(e) => setNewBlock((p) => ({ ...p, estimatedCost: e.target.value }))}
-                  style={{ flex: '1 1 160px' }}
-                />
-              </div>
-              <textarea
-                className="input"
-                rows={2}
-                placeholder="Observações, dicas ou reservas..."
-                value={newBlock.notes}
-                onChange={(e) => setNewBlock((p) => ({ ...p, notes: e.target.value }))}
-                style={{ padding: '8px 12px', resize: 'vertical' }}
-              />
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                <button type="button" className="btn btn-ghost" onClick={() => setAddingBlock(false)}>
-                  Cancelar
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  Salvar bloco
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* Lista de Blocos de Horário */}
-          {sortedActivities.length === 0 ? (
-            <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', padding: '16px 0' }}>
-              Nenhum bloco planejado para este dia ainda. Clique em "Novo bloco" para começar.
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ minHeight: 32, padding: '0 10px', fontSize: '0.76rem' }}
+                onClick={() => openActivityModal()}
+              >
+                <Plus size={13} />
+                <span>Adicionar item</span>
+              </button>
             </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {sortedActivities.map((act, index) => {
-                const isEditing = editingActId === act.id;
-                const mapsUrl = act.address
-                  ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(act.address)}`
-                  : '';
-                const uberUrl = act.address
-                  ? `https://m.uber.com/ul/?action=setPickup&dropoff[formatted_address]=${encodeURIComponent(act.address)}`
-                  : '';
 
-                return (
+            {sortedActivities.length === 0 ? (
+              <div className="fin-empty-state" style={{ padding: '28px 18px' }}>
+                <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                  Nenhum item cadastrado neste dia ainda.
+                </p>
+              </div>
+            ) : (
+              <div className="fin-items-list">
+                {sortedActivities.map((act, idx) => (
                   <div
                     key={act.id}
-                    className={`travel-block-card ${act.completed ? 'completed' : ''}`}
+                    className="fin-item"
+                    style={{
+                      flexDirection: 'column',
+                      alignItems: 'stretch',
+                      gap: 10,
+                      opacity: act.completed ? 0.62 : 1,
+                    }}
                   >
-                    {isEditing ? (
-                      <div className="travel-inline-form">
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                          <input
-                            type="text"
-                            className="input"
-                            value={draft.timeRange || ''}
-                            onChange={(e) => setDraft((p) => ({ ...p, timeRange: e.target.value }))}
-                            placeholder="Horário"
-                            style={{ flex: '0 1 140px' }}
-                          />
-                          <input
-                            type="text"
-                            className="input"
-                            value={draft.title || ''}
-                            onChange={(e) => setDraft((p) => ({ ...p, title: e.target.value }))}
-                            placeholder="Título"
-                            style={{ flex: '1 1 220px' }}
-                          />
-                        </div>
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                          <input
-                            type="text"
-                            className="input"
-                            value={draft.address || ''}
-                            onChange={(e) => setDraft((p) => ({ ...p, address: e.target.value }))}
-                            placeholder="Endereço"
-                            style={{ flex: '2 1 240px' }}
-                          />
-                          <input
-                            type="text"
-                            className="input"
-                            value={draft.estimatedCost || ''}
-                            onChange={(e) => setDraft((p) => ({ ...p, estimatedCost: e.target.value }))}
-                            placeholder="Custo estimado"
-                            style={{ flex: '1 1 150px' }}
-                          />
-                        </div>
-                        <textarea
-                          className="input"
-                          rows={2}
-                          value={draft.notes || ''}
-                          onChange={(e) => setDraft((p) => ({ ...p, notes: e.target.value }))}
-                          placeholder="Observações"
-                          style={{ padding: '8px 12px', resize: 'vertical' }}
-                        />
-                        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                          <button
-                            type="button"
-                            className="btn btn-ghost"
-                            onClick={() => setEditingActId(null)}
-                          >
-                            <X size={14} />
-                            <span>Cancelar</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            onClick={() => void handleSaveEdit()}
-                          >
-                            <Save size={14} />
-                            <span>Salvar</span>
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-                          <button
-                            type="button"
-                            className={`travel-check-btn ${act.completed ? 'checked' : ''}`}
-                            onClick={() => void handleToggleCompleted(act.id)}
-                            aria-label={act.completed ? 'Desmarcar etapa' : 'Marcar etapa como concluída'}
-                          >
-                            {act.completed && <Check size={13} strokeWidth={2.5} />}
-                          </button>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, minWidth: 0, flex: 1 }}>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{
+                            width: 26,
+                            height: 26,
+                            marginTop: 2,
+                            border: '1px solid var(--border-subtle)',
+                            backgroundColor: act.completed ? 'var(--accent-bronze)' : 'transparent',
+                            color: act.completed ? '#fff' : 'var(--text-muted)',
+                          }}
+                          aria-label={act.completed ? 'Desmarcar concluído' : 'Marcar como visitado'}
+                          onClick={() =>
+                            currentDay &&
+                            void updateDayActivities(currentDay.id, (acts) =>
+                              acts.map((a) => (a.id === act.id ? { ...a, completed: !a.completed } : a))
+                            )
+                          }
+                        >
+                          {act.completed && <Check size={13} />}
+                        </button>
 
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 8,
-                                flexWrap: 'wrap',
-                                marginBottom: 4,
-                              }}
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span
+                              className="fin-item-title"
+                              style={{ textDecoration: act.completed ? 'line-through' : 'none' }}
                             >
-                              <span className="travel-time-badge">{act.timeRange}</span>
-                              {act.estimatedCost && (
-                                <span className="travel-cost-badge">{act.estimatedCost}</span>
-                              )}
-                            </div>
-
-                            <div className="travel-block-title">{act.title}</div>
-
-                            {act.notes && <p className="travel-block-notes">{act.notes}</p>}
-
-                            {act.address && (
-                              <div className="travel-address-row">
-                                <span className="travel-address-text">
-                                  <MapPin size={13} style={{ flexShrink: 0 }} />
-                                  <span>{act.address}</span>
-                                </span>
-
-                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                                  <a
-                                    href={mapsUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="travel-ext-pill"
-                                  >
-                                    <MapPin size={12} />
-                                    <span>Google Maps</span>
-                                  </a>
-                                  <a
-                                    href={uberUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="travel-ext-pill"
-                                  >
-                                    <Car size={12} />
-                                    <span>Uber</span>
-                                  </a>
-                                </div>
-                              </div>
+                              {act.title}
+                            </span>
+                            {act.category && <span className="badge">{act.category}</span>}
+                            {act.estimatedCost && (
+                              <span className="badge fin-num">{act.estimatedCost}</span>
                             )}
                           </div>
-
-                          <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              style={{ width: 28, height: 28 }}
-                              disabled={index === 0}
-                              onClick={() => void handleMove(act.id, -1)}
-                              title="Subir"
-                            >
-                              <ArrowUp size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              style={{ width: 28, height: 28 }}
-                              disabled={index === sortedActivities.length - 1}
-                              onClick={() => void handleMove(act.id, 1)}
-                              title="Descer"
-                            >
-                              <ArrowDown size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              style={{ width: 28, height: 28 }}
-                              onClick={() => handleStartEdit(act)}
-                              title="Editar bloco"
-                            >
-                              <Edit3 size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              style={{ width: 28, height: 28, color: '#ef4444' }}
-                              onClick={() => void handleDeleteActivity(act.id)}
-                              title="Remover bloco"
-                            >
-                              <Trash2 size={13} />
-                            </button>
+                          <div className="fin-item-meta">
+                            {act.timeRange || 'Horário livre'}
+                            {act.address ? ` · ${act.address}` : ''}
                           </div>
+                          {act.notes && (
+                            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                              {act.notes}
+                            </div>
+                          )}
                         </div>
-                      </>
+                      </div>
+
+                      <div style={{ display: 'inline-flex', gap: 4, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 26, height: 26 }}
+                          disabled={idx === 0}
+                          aria-label="Mover para cima"
+                          onClick={() =>
+                            currentDay &&
+                            void updateDayActivities(currentDay.id, (acts) => {
+                              const ordered = [...acts].sort((a, b) => a.order - b.order);
+                              if (idx <= 0) return ordered;
+                              [ordered[idx], ordered[idx - 1]] = [ordered[idx - 1], ordered[idx]];
+                              return ordered;
+                            })
+                          }
+                        >
+                          <ArrowUp size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 26, height: 26 }}
+                          disabled={idx === sortedActivities.length - 1}
+                          aria-label="Mover para baixo"
+                          onClick={() =>
+                            currentDay &&
+                            void updateDayActivities(currentDay.id, (acts) => {
+                              const ordered = [...acts].sort((a, b) => a.order - b.order);
+                              if (idx >= ordered.length - 1) return ordered;
+                              [ordered[idx], ordered[idx + 1]] = [ordered[idx + 1], ordered[idx]];
+                              return ordered;
+                            })
+                          }
+                        >
+                          <ArrowDown size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 26, height: 26 }}
+                          aria-label="Editar item"
+                          onClick={() => openActivityModal(act)}
+                        >
+                          <Edit3 size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 26, height: 26 }}
+                          aria-label="Excluir item"
+                          onClick={() =>
+                            currentDay &&
+                            void updateDayActivities(
+                              currentDay.id,
+                              (acts) => acts.filter((a) => a.id !== act.id),
+                              'Item removido.'
+                            )
+                          }
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {act.address && (
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingLeft: 36 }}>
+                        <a
+                          href={buildMapsUrl(act.address)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn-secondary"
+                          style={{ minHeight: 30, padding: '0 10px', fontSize: '0.74rem' }}
+                        >
+                          <MapPin size={13} />
+                          <span>Maps</span>
+                        </a>
+                        <a
+                          href={buildUberUrl(act.address, act.title)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn-secondary"
+                          style={{ minHeight: 30, padding: '0 10px', fontSize: '0.74rem' }}
+                        >
+                          <Car size={13} />
+                          <span>Uber</span>
+                        </a>
+                      </div>
                     )}
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
       )}
 
-      {/* Notas Rápidas da Viagem */}
-      <section className="card" style={{ padding: 20 }}>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            marginBottom: 10,
-          }}
-        >
-          <div>
-            <h2 style={{ margin: 0, fontSize: '0.94rem', fontWeight: 600 }}>
-              Notas Rápidas da Viagem
-            </h2>
-            <p style={{ margin: '2px 0 0', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-              Links de reservas, contatos, sinais no Pix e checklist
-            </p>
-          </div>
-          <button type="button" className="btn btn-secondary" onClick={() => void handleSaveNotes()}>
-            <Save size={13} />
-            <span>Salvar notas</span>
-          </button>
-        </div>
+      {/* ==================== SUB-ABA 3: MALA & RESERVAS ==================== */}
+      {activeTab === 'mala' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          {/* Checklist de Mala */}
+          <section className="card fin-panel" style={{ padding: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Briefcase size={16} color="var(--accent-bronze)" />
+                <span className="fin-eyebrow">Checklist de mala</span>
+                <span className="fin-num" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                  {packingCheckedCount}/{packingList.length} ({packingPct}%)
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ minHeight: 30, padding: '0 10px', fontSize: '0.74rem' }}
+                onClick={() => void handleGenerateBasicPacking()}
+              >
+                Gerar lista básica
+              </button>
+            </div>
 
-        <textarea
-          className="input"
-          rows={4}
-          value={quickNotes}
-          onChange={(e) => setQuickNotes(e.target.value)}
-          placeholder="Adicione contatos, reservas, checklist ou links úteis..."
-          style={{ width: '100%', padding: '10px 12px', resize: 'vertical', lineHeight: 1.5 }}
-        />
-      </section>
+            {packingList.length > 0 && (
+              <div className="fin-flow-track" style={{ marginBottom: 14 }}>
+                <div className="fin-flow-paid" style={{ width: `${packingPct}%` }} />
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => void handleAddPackingItem(e)}
+              style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}
+            >
+              <input
+                type="text"
+                className="input"
+                style={{ flex: '1 1 180px' }}
+                placeholder="Adicionar item na mala..."
+                value={newPackLabel}
+                onChange={(e) => setNewPackLabel(e.target.value)}
+              />
+              <select
+                className="input"
+                style={{ width: 135 }}
+                value={newPackCategory}
+                onChange={(e) => setNewPackCategory(e.target.value as TripPackingCategory)}
+              >
+                {PACKING_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <button type="submit" className="btn btn-primary" style={{ minHeight: 38 }}>
+                <Plus size={14} />
+              </button>
+            </form>
+
+            {packingList.length === 0 ? (
+              <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                Sua mala está vazia. Adicione itens acima ou toque em &ldquo;Gerar lista básica&rdquo;.
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {PACKING_CATEGORIES.map((cat) => {
+                  const items = packingList.filter((i) => i.category === cat);
+                  if (items.length === 0) return null;
+                  return (
+                    <div key={cat}>
+                      <div className="fin-eyebrow" style={{ marginBottom: 6 }}>
+                        {cat}
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        {items.map((item) => (
+                          <div
+                            key={item.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              padding: '6px 8px',
+                              borderRadius: 'var(--radius-sm)',
+                              backgroundColor: 'var(--bg-elevated)',
+                            }}
+                          >
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', flex: 1 }}>
+                              <input
+                                type="checkbox"
+                                checked={item.checked}
+                                onChange={() => void handleTogglePacking(item.id)}
+                              />
+                              <span
+                                style={{
+                                  fontSize: '0.86rem',
+                                  textDecoration: item.checked ? 'line-through' : 'none',
+                                  opacity: item.checked ? 0.6 : 1,
+                                }}
+                              >
+                                {item.label}
+                              </span>
+                            </label>
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              style={{ width: 24, height: 24 }}
+                              aria-label={`Remover ${item.label}`}
+                              onClick={() => void handleDeletePacking(item.id)}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Cofre de Reservas Offline */}
+          <section className="card" style={{ overflow: 'hidden' }}>
+            <div className="fin-list-header">
+              <span className="fin-eyebrow">Cofre de reservas offline ({reservations.length})</span>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ minHeight: 30, padding: '0 10px', fontSize: '0.74rem' }}
+                onClick={() => setResModalOpen(true)}
+              >
+                <Plus size={13} />
+                <span>Nova reserva</span>
+              </button>
+            </div>
+
+            {reservations.length === 0 ? (
+              <div className="fin-empty-state" style={{ padding: '24px 18px' }}>
+                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                  Salve hospedagens, voos e vouchers aqui para acessar mesmo sem internet.
+                </p>
+              </div>
+            ) : (
+              <div className="fin-items-list">
+                {reservations.map((res) => (
+                  <div
+                    key={res.id}
+                    className="fin-item"
+                    style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span className="fin-item-title">{res.title}</span>
+                          {res.code && (
+                            <button
+                              type="button"
+                              className="badge"
+                              style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                              onClick={() => void copyText(res.code, 'Código da reserva copiado.')}
+                            >
+                              <span>{res.code}</span>
+                              <Copy size={11} />
+                            </button>
+                          )}
+                        </div>
+                        <div className="fin-item-meta">
+                          {res.dateTime}
+                          {res.address ? `${res.dateTime ? ' · ' : ''}${res.address}` : ''}
+                        </div>
+                        {res.notes && (
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 3 }}>
+                            {res.notes}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 26, height: 26 }}
+                        aria-label={`Remover ${res.title}`}
+                        onClick={() => void handleDeleteReservation(res.id)}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+
+                    {res.address && (
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <a
+                          href={buildMapsUrl(res.address)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn-secondary"
+                          style={{ minHeight: 28, padding: '0 10px', fontSize: '0.72rem' }}
+                        >
+                          <MapPin size={12} />
+                          <span>Maps</span>
+                        </a>
+                        <a
+                          href={buildUberUrl(res.address, res.title)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn-secondary"
+                          style={{ minHeight: 28, padding: '0 10px', fontSize: '0.72rem' }}
+                        >
+                          <Car size={12} />
+                          <span>Uber</span>
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Gastos Extras da Viagem */}
+          <section className="card fin-panel" style={{ padding: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 12 }}>
+              <span className="fin-eyebrow">Gastos extras da viagem</span>
+              <strong className="fin-num" style={{ fontSize: '0.9rem' }}>
+                {formatCurrency(extraSpent)}
+              </strong>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleAddExtraExpense(e)}
+              style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}
+            >
+              <input
+                type="text"
+                className="input"
+                style={{ flex: '2 1 160px' }}
+                placeholder="Ex.: Uber aeroporto, Almoço..."
+                value={expTitle}
+                onChange={(e) => setExpTitle(e.target.value)}
+              />
+              <input
+                type="text"
+                inputMode="decimal"
+                className="input fin-num"
+                style={{ flex: '1 1 100px' }}
+                placeholder="Valor (R$)"
+                value={expAmount}
+                onChange={(e) => setExpAmount(e.target.value)}
+              />
+              <button type="submit" className="btn btn-primary" style={{ minHeight: 38 }}>
+                <Plus size={14} />
+              </button>
+            </form>
+
+            {extraExpenses.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {extraExpenses.map((ex) => (
+                  <div
+                    key={ex.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '8px 10px',
+                      borderRadius: 'var(--radius-sm)',
+                      backgroundColor: 'var(--bg-elevated)',
+                      fontSize: '0.84rem',
+                    }}
+                  >
+                    <span>{ex.title}</span>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      <strong className="fin-num">{formatCurrency(ex.amount)}</strong>
+                      {travelers > 1 && (
+                        <span className="fin-num" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                          ({formatCurrency(ex.amount / travelers)}/p)
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 24, height: 24 }}
+                        onClick={() => void handleDeleteExtraExpense(ex.id)}
+                        aria-label={`Remover ${ex.title}`}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* ==================== MODAL: VIAGEM ==================== */}
+      <Dialog
+        open={tripModalOpen}
+        title={editingTripMode === 'create' ? 'Nova viagem' : 'Editar viagem'}
+        onClose={() => setTripModalOpen(false)}
+      >
+        <form className="form-grid" onSubmit={(e) => void handleSaveTripForm(e)}>
+          <label className="field">
+            <span className="field-label">Título da viagem *</span>
+            <input
+              type="text"
+              className="input"
+              value={tripForm.title}
+              onChange={(e) => setTripForm((p) => ({ ...p, title: e.target.value }))}
+              placeholder="Ex.: Férias no Nordeste"
+              required
+            />
+          </label>
+
+          <div className="form-row-2">
+            <label className="field">
+              <span className="field-label">Origem</span>
+              <input
+                type="text"
+                className="input"
+                value={tripForm.origin}
+                onChange={(e) => setTripForm((p) => ({ ...p, origin: e.target.value }))}
+                placeholder="Ex.: São Paulo"
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">Destino</span>
+              <input
+                type="text"
+                className="input"
+                value={tripForm.destination}
+                onChange={(e) => setTripForm((p) => ({ ...p, destination: e.target.value }))}
+                placeholder="Ex.: Maceió"
+              />
+            </label>
+          </div>
+
+          <div className="form-row-2">
+            <label className="field">
+              <span className="field-label">Data de ida</span>
+              <input
+                type="date"
+                className="input"
+                value={tripForm.departureDate}
+                onChange={(e) => setTripForm((p) => ({ ...p, departureDate: e.target.value }))}
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">Hora de ida</span>
+              <input
+                type="time"
+                className="input"
+                value={tripForm.departureTime}
+                onChange={(e) => setTripForm((p) => ({ ...p, departureTime: e.target.value }))}
+              />
+            </label>
+          </div>
+
+          <div className="form-row-2">
+            <label className="field">
+              <span className="field-label">Data de volta</span>
+              <input
+                type="date"
+                className="input"
+                value={tripForm.returnDate}
+                onChange={(e) => setTripForm((p) => ({ ...p, returnDate: e.target.value }))}
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">Hora de volta</span>
+              <input
+                type="time"
+                className="input"
+                value={tripForm.returnTime}
+                onChange={(e) => setTripForm((p) => ({ ...p, returnTime: e.target.value }))}
+              />
+            </label>
+          </div>
+
+          <div className="form-row-2">
+            <label className="field">
+              <span className="field-label">Transporte / Companhia</span>
+              <input
+                type="text"
+                className="input"
+                value={tripForm.transportCompany}
+                onChange={(e) => setTripForm((p) => ({ ...p, transportCompany: e.target.value }))}
+                placeholder="Ex.: Azul, Carro, Ônibus"
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">Código localizador</span>
+              <input
+                type="text"
+                className="input"
+                value={tripForm.bookingCode}
+                onChange={(e) => setTripForm((p) => ({ ...p, bookingCode: e.target.value }))}
+                placeholder="Ex.: ABC123"
+              />
+            </label>
+          </div>
+
+          <div className="form-row-2">
+            <label className="field">
+              <span className="field-label">Orçamento previsto (R$)</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                className="input fin-num"
+                value={tripForm.budget}
+                onChange={(e) => setTripForm((p) => ({ ...p, budget: e.target.value }))}
+                placeholder="2.500,00"
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">Viajantes</span>
+              <input
+                type="number"
+                min={1}
+                max={30}
+                className="input fin-num"
+                value={tripForm.travelers}
+                onChange={(e) => setTripForm((p) => ({ ...p, travelers: e.target.value }))}
+              />
+            </label>
+          </div>
+
+          <div className="form-actions" style={{ justifyContent: 'space-between' }}>
+            {editingTripMode === 'edit' && isPersisted ? (
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => {
+                  setTripModalOpen(false);
+                  void handleDeleteCurrentTrip();
+                }}
+              >
+                Excluir
+              </button>
+            ) : (
+              <span />
+            )}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setTripModalOpen(false)}>
+                Cancelar
+              </button>
+              <button type="submit" className="btn btn-primary">
+                Salvar
+              </button>
+            </div>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* ==================== MODAL: ITEM DO ROTEIRO ==================== */}
+      <Dialog
+        open={actModalOpen}
+        title={editingActId ? 'Editar item do roteiro' : 'Novo item do roteiro'}
+        onClose={() => setActModalOpen(false)}
+      >
+        <form className="form-grid" onSubmit={(e) => void handleSaveActivity(e)}>
+          <label className="field">
+            <span className="field-label">Nome do local / atividade *</span>
+            <input
+              type="text"
+              className="input"
+              value={actForm.title}
+              onChange={(e) => setActForm((p) => ({ ...p, title: e.target.value }))}
+              placeholder="Ex.: Check-in no hotel, Passeio de barco..."
+              required
+            />
+          </label>
+
+          <div className="field">
+            <span className="field-label">Endereço (busca rápida OpenStreetMap ou texto livre)</span>
+            <input
+              type="text"
+              className="input"
+              value={actForm.address}
+              onChange={(e) => handleAddressChange(e.target.value)}
+              placeholder="Digite rua, bairro ou ponto turístico..."
+            />
+            {searchingAddress && (
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                Buscando sugestões...
+              </span>
+            )}
+            {addressSuggestions.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+                {addressSuggestions.map((sug) => (
+                  <button
+                    key={sug}
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{
+                      justifyContent: 'flex-start',
+                      textAlign: 'left',
+                      fontSize: '0.74rem',
+                      padding: '6px 10px',
+                      minHeight: 32,
+                      height: 'auto',
+                    }}
+                    onClick={() => {
+                      setActForm((p) => ({ ...p, address: sug }));
+                      setAddressSuggestions([]);
+                    }}
+                  >
+                    {sug}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="form-row-2">
+            <label className="field">
+              <span className="field-label">Horário</span>
+              <input
+                type="text"
+                className="input"
+                value={actForm.timeRange}
+                onChange={(e) => setActForm((p) => ({ ...p, timeRange: e.target.value }))}
+                placeholder="Ex.: 09:00 ou Manhã"
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">Categoria</span>
+              <select
+                className="input"
+                value={actForm.category}
+                onChange={(e) =>
+                  setActForm((p) => ({ ...p, category: e.target.value as TripActivityCategory }))
+                }
+              >
+                {ACTIVITY_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <label className="field">
+            <span className="field-label">Valor estimado (R$)</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              className="input fin-num"
+              value={actForm.cost}
+              onChange={(e) => setActForm((p) => ({ ...p, cost: e.target.value }))}
+              placeholder="0,00"
+            />
+          </label>
+
+          <label className="field">
+            <span className="field-label">Observação</span>
+            <input
+              type="text"
+              className="input"
+              value={actForm.notes}
+              onChange={(e) => setActForm((p) => ({ ...p, notes: e.target.value }))}
+              placeholder="Ex.: Levar documento, ingresso já pago..."
+            />
+          </label>
+
+          <div className="form-actions" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn btn-secondary" onClick={() => setActModalOpen(false)}>
+              Cancelar
+            </button>
+            <button type="submit" className="btn btn-primary">
+              Salvar item
+            </button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* ==================== MODAL: NOVA RESERVA OFFLINE ==================== */}
+      <Dialog open={resModalOpen} title="Nova reserva offline" onClose={() => setResModalOpen(false)}>
+        <form className="form-grid" onSubmit={(e) => void handleSaveReservation(e)}>
+          <label className="field">
+            <span className="field-label">Título (Hotel, Voo, Voucher) *</span>
+            <input
+              type="text"
+              className="input"
+              value={resForm.title}
+              onChange={(e) => setResForm((p) => ({ ...p, title: e.target.value }))}
+              placeholder="Ex.: Hotel Beira-Mar, Voo GOL 1234"
+              required
+            />
+          </label>
+          <div className="form-row-2">
+            <label className="field">
+              <span className="field-label">Código / Localizador</span>
+              <input
+                type="text"
+                className="input"
+                value={resForm.code}
+                onChange={(e) => setResForm((p) => ({ ...p, code: e.target.value }))}
+                placeholder="Ex.: XYZ987"
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">Check-in / Horário</span>
+              <input
+                type="text"
+                className="input"
+                value={resForm.dateTime}
+                onChange={(e) => setResForm((p) => ({ ...p, dateTime: e.target.value }))}
+                placeholder="Ex.: 14h00"
+              />
+            </label>
+          </div>
+          <label className="field">
+            <span className="field-label">Endereço</span>
+            <input
+              type="text"
+              className="input"
+              value={resForm.address}
+              onChange={(e) => setResForm((p) => ({ ...p, address: e.target.value }))}
+              placeholder="Endereço para abrir no Maps / Uber"
+            />
+          </label>
+          <label className="field">
+            <span className="field-label">Notas</span>
+            <input
+              type="text"
+              className="input"
+              value={resForm.notes}
+              onChange={(e) => setResForm((p) => ({ ...p, notes: e.target.value }))}
+              placeholder="Café da manhã incluso, senha do Wi-Fi..."
+            />
+          </label>
+          <div className="form-actions" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn btn-secondary" onClick={() => setResModalOpen(false)}>
+              Cancelar
+            </button>
+            <button type="submit" className="btn btn-primary">
+              Salvar reserva
+            </button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 }
