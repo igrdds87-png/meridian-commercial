@@ -1532,6 +1532,17 @@ export function SettingsPage() {
           </div>
         )}
       </Dialog>
+
+      <div
+        style={{
+          textAlign: 'center',
+          fontSize: '0.74rem',
+          color: 'var(--text-muted)',
+          padding: '8px 0 18px',
+        }}
+      >
+        Versão v{__APP_VERSION__} · Build {__BUILD_TIME__}
+      </div>
     </div>
   );
 }

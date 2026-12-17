@@ -1,12 +1,34 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8')) as {
+  version?: string;
+};
+
+function formatBuildTimeSp(): string {
+  const parts = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date());
+  const get = (t: string) => parts.find((p) => p.type === t)?.value || '00';
+  return `${get('day')}/${get('month')} ${get('hour')}:${get('minute')}`;
+}
 
 export default defineConfig(({ command }) => {
   const base = command === 'build' ? (process.env.VITE_BASE_PATH || './') : '/';
 
   return {
     base,
+    define: {
+      __APP_VERSION__: JSON.stringify(pkg.version || '1.0.0'),
+      __BUILD_TIME__: JSON.stringify(formatBuildTimeSp()),
+    },
     worker: { format: 'es' },
     plugins: [
       react(),
