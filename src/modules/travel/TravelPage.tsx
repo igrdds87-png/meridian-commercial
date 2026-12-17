@@ -17,9 +17,27 @@ import { saveTrip } from '../../database/repositories';
 import { DEFAULT_INITIAL_TRIP } from '../../database/travelSeed';
 import type { Trip, TripActivity, TripDay } from '../../database/types';
 
+const EMPTY_TRIP: Trip = {
+  id: 'trip-default',
+  title: 'Minha Viagem',
+  dateRange: 'Em planejamento',
+  quickNotes: '',
+  days: [
+    {
+      id: 'day-1',
+      dayNumber: 1,
+      title: 'Dia 1',
+      date: '',
+      subtitle: 'Roteiro do dia',
+      activities: [],
+    },
+  ],
+  updatedAt: 0,
+};
+
 export function TravelPage() {
   const { data, refreshData, showToast } = useApp();
-  const activeTrip: Trip = data.trips[0] || DEFAULT_INITIAL_TRIP;
+  const activeTrip: Trip = data.trips[0] || DEFAULT_INITIAL_TRIP || EMPTY_TRIP;
 
   const [selectedDayId, setSelectedDayId] = useState<string>(activeTrip.days[0]?.id || 'day-1');
   const [editingActId, setEditingActId] = useState<string | null>(null);
