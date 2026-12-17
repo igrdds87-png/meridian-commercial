@@ -7,6 +7,7 @@ import {
 } from '../database/db';
 import { loadAllData, type MeridianSnapshot } from '../database/repositories';
 import {
+  initSupabaseAuthListener,
   loadCloudSyncMeta,
   pushEncryptedSyncNow,
   syncWithCloudNow,
@@ -325,6 +326,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void refreshData({ skipCloudPush: true });
   }, [refreshData]);
+
+  // Escuta sessão do Supabase (Web + Deep Link no APK Android)
+  useEffect(() => {
+    return initSupabaseAuthListener((connected) => {
+      refreshCloudMeta();
+      if (connected) {
+        void syncCloudNow(true);
+      }
+    });
+  }, [refreshCloudMeta, syncCloudNow]);
 
   // Sincronização automática em tempo real (abertura, foco, retorno, flush ao sair e polling 10s)
   useEffect(() => {

@@ -8,7 +8,6 @@ import {
   CloudOff,
   Download,
   Edit3,
-  ExternalLink,
   Eye,
   EyeOff,
   Link2,
@@ -46,11 +45,13 @@ import {
   registerDeviceBiometric,
 } from '../../services/biometricService';
 import {
-  GITHUB_TOKEN_CREATE_URL,
-  connectCloudSync,
   disconnectCloudSync,
   migrateLegacyFinanceFromCloud,
+  signInWithEmail,
+  signInWithGoogle,
+  signUpWithEmail,
 } from '../../services/cloudSync';
+import { isSupabaseConfigured } from '../../services/supabaseClient';
 import { generateSaltHex, hashPinWithSalt } from '../../services/cryptoService';
 import {
   dispatchLocalNotification,
@@ -78,8 +79,11 @@ export function SettingsPage() {
   } = useApp();
   const navigate = useNavigate();
 
-  // Nuvem Unificada (GitHub Gist Privado + AES-256-GCM · 1 token)
-  const [ghToken, setGhToken] = useState('');
+  // Conta na Nuvem (Supabase: Google + E-mail/Senha)
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [showEmailAuth, setShowEmailAuth] = useState(false);
   const [cloudConnecting, setCloudConnecting] = useState(false);
   const [cloudError, setCloudError] = useState('');
 
@@ -145,45 +149,52 @@ export function SettingsPage() {
     );
   }, [data.userPreferences]);
 
-  /* ==================== NUVEM UNIFICADA (1 TOKEN) ==================== */
-  const runConnectCloud = async (startFresh: boolean) => {
+  /* ==================== CONTA NA NUVEM (SUPABASE) ==================== */
+  const handleGoogleLogin = async () => {
     setCloudError('');
     setCloudConnecting(true);
     try {
-      const res = await connectCloudSync(ghToken, { startFresh });
-      setGhToken('');
-      refreshCloudMeta();
-      await refreshData({ skipCloudPush: true });
-      const actionMsg =
-        res.action === 'created_fresh'
-          ? `Nova nuvem privada criada para @${res.username} e dados locais cifrados (AES-256-GCM).`
-          : res.action === 'pulled'
-            ? `Nuvem conectada (@${res.username}) e dados restaurados.`
-            : res.action === 'merged'
-              ? `Nuvem conectada (@${res.username}) e dados mesclados com segurança.`
-              : `Nuvem unificada ativada para @${res.username} (AES-256-GCM).`;
-      showToast(
-        res.hasLegacyFinanceGist
-          ? `${actionMsg} Histórico financeiro antigo detectado — pronto para importar abaixo.`
-          : actionMsg,
-        'success'
-      );
+      await signInWithGoogle();
     } catch (err) {
-      setCloudError(err instanceof Error ? err.message : 'Erro ao conectar à nuvem.');
+      setCloudError(err instanceof Error ? err.message : 'Erro ao entrar com Google.');
     } finally {
       setCloudConnecting(false);
     }
   };
 
-  const handleConnectCloud = async (e: React.FormEvent) => {
+  const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
-    await runConnectCloud(false);
+    setCloudError('');
+    setCloudConnecting(true);
+    try {
+      if (authMode === 'login') {
+        await signInWithEmail(authEmail, authPassword);
+        setAuthPassword('');
+        refreshCloudMeta();
+        await syncCloudNow(true);
+        showToast('Conta conectada e sincronizada.', 'success');
+      } else {
+        const res = await signUpWithEmail(authEmail, authPassword);
+        setAuthPassword('');
+        if (res.needsConfirmation) {
+          showToast('Conta criada! Confirme o link enviado ao seu e-mail para entrar.', 'info');
+        } else {
+          refreshCloudMeta();
+          await syncCloudNow(true);
+          showToast('Conta criada e sincronizada.', 'success');
+        }
+      }
+    } catch (err) {
+      setCloudError(err instanceof Error ? err.message : 'Erro na autenticação.');
+    } finally {
+      setCloudConnecting(false);
+    }
   };
 
-  const handleDisconnectCloud = () => {
-    disconnectCloudSync();
+  const handleDisconnectCloud = async () => {
+    await disconnectCloudSync();
     refreshCloudMeta();
-    showToast('Nuvem desconectada deste dispositivo (Gist privado preservado).', 'info');
+    showToast('Sessão encerrada neste aparelho.', 'info');
   };
 
   const handleToggleOptionalModule = async (mod: 'faculdade' | 'viagem', enabled: boolean) => {
@@ -725,7 +736,7 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* 1. SINCRONIZAÇÃO EM NUVEM CRIPTOGRAFADA (ZERO-KNOWLEDGE — CUSTO R$ 0,00) */}
+      {/* 1. CONTA NA NUVEM (SUPABASE) */}
       <section id="meridian-cloud-sync" className="card" style={{ padding: 20 }}>
         <div
           style={{
@@ -739,15 +750,13 @@ export function SettingsPage() {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Cloud size={18} color="var(--accent-bronze)" />
-            <h2 style={{ margin: 0, fontSize: '1rem' }}>
-              Nuvem Unificada Criptografada (PC ↔ Celular · R$ 0,00)
-            </h2>
+            <h2 style={{ margin: 0, fontSize: '1rem' }}>Conta na Nuvem</h2>
           </div>
           <span className={`badge ${cloudMeta.connected ? 'badge-accent' : ''}`}>
             {cloudMeta.connected
               ? cloudStatus === 'syncing'
                 ? 'Sincronizando...'
-                : 'Nuvem conectada • Sincronizado'
+                : 'Conectado'
               : 'Somente local'}
           </span>
         </div>
@@ -767,8 +776,8 @@ export function SettingsPage() {
               }}
             >
               <div>
-                Conta conectada: <strong style={{ color: 'var(--text-primary)' }}>@{cloudMeta.username}</strong>{' '}
-                · GitHub Gist privado cifrado (AES-256-GCM)
+                E-mail conectado:{' '}
+                <strong style={{ color: 'var(--text-primary)' }}>{cloudMeta.username}</strong>
               </div>
               <div>
                 Última sincronização:{' '}
@@ -777,10 +786,6 @@ export function SettingsPage() {
                     ? new Date(cloudMeta.lastSyncedAt).toLocaleString('pt-BR')
                     : 'Agora'}
                 </strong>
-              </div>
-              <div>
-                Sincroniza automaticamente Finanças, Faculdade, Lembretes, Agenda e Configurações.
-                Para conectar outro aparelho, basta colar sua mesma chave do GitHub nele.
               </div>
             </div>
 
@@ -796,119 +801,102 @@ export function SettingsPage() {
                 <RefreshCw size={15} className={cloudStatus === 'syncing' ? 'spin-icon' : undefined} />
                 <span>{cloudStatus === 'syncing' ? 'Sincronizando...' : 'Sincronizar agora'}</span>
               </button>
-              <button type="button" className="btn btn-danger" onClick={handleDisconnectCloud}>
+              <button type="button" className="btn btn-danger" onClick={() => void handleDisconnectCloud()}>
                 <CloudOff size={15} />
-                <span>Desconectar este aparelho</span>
+                <span>Sair</span>
               </button>
             </div>
           </div>
         ) : (
-          <form className="form-grid" onSubmit={(e) => void handleConnectCloud(e)}>
-            <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-              Como configurar sua nuvem gratuita pelo celular (4 passos):
-            </div>
-
-            <ol
-              style={{
-                margin: 0,
-                paddingLeft: 18,
-                fontSize: '0.82rem',
-                color: 'var(--text-secondary)',
-                lineHeight: 1.65,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-              }}
-            >
-              <li>
-                Crie ou entre na sua conta gratuita do GitHub pelo celular:{' '}
-                <a
-                  href="https://github.com/signup"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ color: 'var(--accent-bronze)', textDecoration: 'underline' }}
-                >
-                  Abrir cadastro / login do GitHub
-                </a>
-                .
-              </li>
-              <li>
-                Abra a página de geração de chave (a permissão <strong>gist</strong> já vem marcada):{' '}
-                <a
-                  href={GITHUB_TOKEN_CREATE_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ color: 'var(--accent-bronze)', textDecoration: 'underline' }}
-                >
-                  Gerar minha chave no GitHub
-                </a>
-                .
-              </li>
-              <li>
-                Role até o final da página, toque em <strong>Generate token</strong> e copie o código gerado (começa com <code>ghp_</code>).
-              </li>
-              <li>
-                Cole o código no campo abaixo e toque em <strong>Conectar nuvem</strong>.
-              </li>
-            </ol>
-
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <a
-                href="https://github.com/signup"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-secondary"
-                style={{ minHeight: 36, fontSize: '0.8rem', padding: '0 12px' }}
-              >
-                <span>1. Conta GitHub</span>
-                <ExternalLink size={13} />
-              </a>
-              <a
-                href={GITHUB_TOKEN_CREATE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-secondary"
-                style={{ minHeight: 36, fontSize: '0.8rem', padding: '0 12px' }}
-              >
-                <span>2. Gerar chave (gist)</span>
-                <ExternalLink size={13} />
-              </a>
-            </div>
-
-            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              Seus dados ficam criptografados e salvos só na sua própria conta. Guarde sua senha de criptografia se usar em mais de um aparelho.
+          <div className="form-grid">
+            <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              Entre com sua conta para sincronizar seus dados entre celular e computador com segurança.
             </p>
+
+            {!isSupabaseConfigured && (
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                Sincronização em nuvem aguardando configuração do servidor. O modo local e o backup em arquivo funcionam normalmente.
+              </div>
+            )}
 
             {cloudError && <div className="form-error">{cloudError}</div>}
 
-            <label className="field">
-              <span className="field-label">Cole aqui o código gerado no GitHub (começa com ghp_)</span>
-              <input
-                type="password"
-                className="input"
-                value={ghToken}
-                onChange={(e) => setGhToken(e.target.value)}
-                placeholder="ghp_..."
-                autoComplete="off"
-                required
-              />
-            </label>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={cloudConnecting || !isSupabaseConfigured}
+              onClick={() => void handleGoogleLogin()}
+            >
+              <Cloud size={15} />
+              <span>{cloudConnecting ? 'Conectando...' : 'Entrar com Google'}</span>
+            </button>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
+            <div>
               <button
                 type="button"
-                className="btn btn-secondary"
-                disabled={cloudConnecting || !ghToken.trim()}
-                onClick={() => void runConnectCloud(true)}
-                title="Cria uma nuvem nova e limpa com esta chave"
+                className="btn btn-ghost"
+                style={{ padding: '0 4px', minHeight: 30, fontSize: '0.8rem' }}
+                onClick={() => setShowEmailAuth((v) => !v)}
               >
-                <span>Iniciar nuvem limpa</span>
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={cloudConnecting}>
-                <Cloud size={15} />
-                <span>{cloudConnecting ? 'Conectando...' : 'Conectar nuvem'}</span>
+                {showEmailAuth ? 'Ocultar login com e-mail' : 'Ou entrar com e-mail e senha'}
               </button>
             </div>
+
+            {showEmailAuth && (
+              <form className="form-grid" onSubmit={(e) => void handleEmailAuth(e)}>
+                <div className="fin-segment">
+                  <button
+                    type="button"
+                    className={`fin-segment-btn ${authMode === 'login' ? 'active' : ''}`}
+                    onClick={() => setAuthMode('login')}
+                  >
+                    Entrar
+                  </button>
+                  <button
+                    type="button"
+                    className={`fin-segment-btn ${authMode === 'signup' ? 'active' : ''}`}
+                    onClick={() => setAuthMode('signup')}
+                  >
+                    Criar conta
+                  </button>
+                </div>
+
+                <label className="field">
+                  <span className="field-label">E-mail</span>
+                  <input
+                    type="email"
+                    className="input"
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="voce@email.com"
+                    required
+                  />
+                </label>
+
+                <label className="field">
+                  <span className="field-label">Senha</span>
+                  <input
+                    type="password"
+                    className="input"
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="Mínimo 6 caracteres"
+                    minLength={6}
+                    required
+                  />
+                </label>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button
+                    type="submit"
+                    className="btn btn-secondary"
+                    disabled={cloudConnecting || !isSupabaseConfigured}
+                  >
+                    {authMode === 'login' ? 'Entrar' : 'Criar conta'}
+                  </button>
+                </div>
+              </form>
+            )}
 
             <div
               style={{
@@ -923,7 +911,7 @@ export function SettingsPage() {
               }}
             >
               <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                Prefere não criar conta no GitHub? Use backup em arquivo:
+                Prefere usar offline? Faça backup em arquivo:
               </span>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button
@@ -946,7 +934,7 @@ export function SettingsPage() {
                 </button>
               </div>
             </div>
-          </form>
+          </div>
         )}
       </section>
 

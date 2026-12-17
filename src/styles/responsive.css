@@ -3691,3 +3691,29 @@
     padding: 4px 1px !important;
   }
 }
+
+/* ==================== ANDROID WEBVIEW SAFE-AREA & OVERFLOW GUARD ==================== */
+html,
+body,
+#root {
+  width: 100%;
+  max-width: 100vw;
+  overflow-x: hidden;
+}
+
+.app-shell {
+  width: 100%;
+  max-width: 100vw;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  box-sizing: border-box;
+}
+
+.floating-dock-wrapper {
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+
+.silent-module-bar {
+  max-width: 100%;
+  box-sizing: border-box;
+}
