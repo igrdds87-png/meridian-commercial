@@ -571,6 +571,36 @@ export function SettingsPage() {
         </div>
       </div>
 
+      {/* AVISO DISCRETO QUANDO A NUVEM AINDA NÃO ESTÁ CONFIGURADA */}
+      {!cloudMeta.connected && (
+        <section
+          className="card"
+          style={{
+            padding: '14px 18px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+            Seus dados estão salvos apenas neste aparelho. Conecte sua nuvem gratuita para sincronizar entre celular e computador.
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ minHeight: 36, fontSize: '0.8rem', padding: '0 12px' }}
+            onClick={() =>
+              document.getElementById('meridian-cloud-sync')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+          >
+            <Cloud size={14} color="var(--accent-bronze)" />
+            <span>Configurar minha nuvem</span>
+          </button>
+        </section>
+      )}
+
       {/* APARÊNCIA (TEMA: SISTEMA / CLARO / ESCURO) */}
       <section className="card" style={{ padding: 20 }}>
         <div
@@ -696,7 +726,7 @@ export function SettingsPage() {
       </section>
 
       {/* 1. SINCRONIZAÇÃO EM NUVEM CRIPTOGRAFADA (ZERO-KNOWLEDGE — CUSTO R$ 0,00) */}
-      <section className="card" style={{ padding: 20 }}>
+      <section id="meridian-cloud-sync" className="card" style={{ padding: 20 }}>
         <div
           style={{
             display: 'flex',
@@ -774,30 +804,65 @@ export function SettingsPage() {
           </div>
         ) : (
           <form className="form-grid" onSubmit={(e) => void handleConnectCloud(e)}>
-            <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-              Mesmo mecanismo gratuito do aplicativo financeiro anterior: conecte sua conta via{' '}
-              <strong>GitHub Gist privado</strong> com criptografia <strong>AES-256-GCM</strong>.
-              Sua chave fica protegida no dispositivo por chave não-exportável no IndexedDB e nunca entra no repositório.
-            </p>
+            <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+              Como configurar sua nuvem gratuita pelo celular (4 passos):
+            </div>
 
             <ol
               style={{
                 margin: 0,
                 paddingLeft: 18,
-                fontSize: '0.8rem',
+                fontSize: '0.82rem',
                 color: 'var(--text-secondary)',
-                lineHeight: 1.6,
+                lineHeight: 1.65,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
               }}
             >
               <li>
-                Use sua chave do GitHub existente (escopo <code>gist</code>) ou gere uma nova no link abaixo.
+                Crie ou entre na sua conta gratuita do GitHub pelo celular:{' '}
+                <a
+                  href="https://github.com/signup"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: 'var(--accent-bronze)', textDecoration: 'underline' }}
+                >
+                  Abrir cadastro / login do GitHub
+                </a>
+                .
               </li>
               <li>
-                Cole a chave aqui uma única vez no computador e no celular para manter toda a Meridian em sincronia.
+                Abra a página de geração de chave (a permissão <strong>gist</strong> já vem marcada):{' '}
+                <a
+                  href={GITHUB_TOKEN_CREATE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: 'var(--accent-bronze)', textDecoration: 'underline' }}
+                >
+                  Gerar minha chave no GitHub
+                </a>
+                .
+              </li>
+              <li>
+                Role até o final da página, toque em <strong>Generate token</strong> e copie o código gerado (começa com <code>ghp_</code>).
+              </li>
+              <li>
+                Cole o código no campo abaixo e toque em <strong>Conectar nuvem</strong>.
               </li>
             </ol>
 
-            <div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <a
+                href="https://github.com/signup"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-secondary"
+                style={{ minHeight: 36, fontSize: '0.8rem', padding: '0 12px' }}
+              >
+                <span>1. Conta GitHub</span>
+                <ExternalLink size={13} />
+              </a>
               <a
                 href={GITHUB_TOKEN_CREATE_URL}
                 target="_blank"
@@ -805,21 +870,25 @@ export function SettingsPage() {
                 className="btn btn-secondary"
                 style={{ minHeight: 36, fontSize: '0.8rem', padding: '0 12px' }}
               >
-                <span>Criar chave no GitHub (permissão gist)</span>
+                <span>2. Gerar chave (gist)</span>
                 <ExternalLink size={13} />
               </a>
             </div>
 
+            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+              Seus dados ficam criptografados e salvos só na sua própria conta. Guarde sua senha de criptografia se usar em mais de um aparelho.
+            </p>
+
             {cloudError && <div className="form-error">{cloudError}</div>}
 
             <label className="field">
-              <span className="field-label">Chave do GitHub (Personal Access Token · escopo gist)</span>
+              <span className="field-label">Cole aqui o código gerado no GitHub (começa com ghp_)</span>
               <input
                 type="password"
                 className="input"
                 value={ghToken}
                 onChange={(e) => setGhToken(e.target.value)}
-                placeholder="Cole sua chave ghp_... ou github_pat_... aqui"
+                placeholder="ghp_..."
                 autoComplete="off"
                 required
               />
@@ -831,14 +900,51 @@ export function SettingsPage() {
                 className="btn btn-secondary"
                 disabled={cloudConnecting || !ghToken.trim()}
                 onClick={() => void runConnectCloud(true)}
-                title="Ignora Gists antigos incompatíveis e cria um Gist privado novo com esta chave"
+                title="Cria uma nuvem nova e limpa com esta chave"
               >
-                <span>Iniciar nuvem limpa com esta chave</span>
+                <span>Iniciar nuvem limpa</span>
               </button>
               <button type="submit" className="btn btn-primary" disabled={cloudConnecting}>
                 <Cloud size={15} />
-                <span>{cloudConnecting ? 'Conectando e cifrando...' : 'Conectar e Sincronizar'}</span>
+                <span>{cloudConnecting ? 'Conectando...' : 'Conectar nuvem'}</span>
               </button>
+            </div>
+
+            <div
+              style={{
+                borderTop: '1px solid var(--border-subtle)',
+                paddingTop: 12,
+                marginTop: 4,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+              }}
+            >
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                Prefere não criar conta no GitHub? Use backup em arquivo:
+              </span>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ minHeight: 34, fontSize: '0.78rem', padding: '0 10px' }}
+                  onClick={() => void handleExportJson()}
+                >
+                  <Download size={13} />
+                  <span>Exportar JSON</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ minHeight: 34, fontSize: '0.78rem', padding: '0 10px' }}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={13} />
+                  <span>Importar JSON</span>
+                </button>
+              </div>
             </div>
           </form>
         )}

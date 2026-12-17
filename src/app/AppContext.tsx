@@ -19,11 +19,11 @@ import {
   type OverdueSummary,
 } from '../services/notificationService';
 
-const PRIVACY_UI_FLAG = 'meridian_cc_privacy_mode_v1';
-const LAST_ACTIVE_FLAG = 'meridian_cc_last_active_v1';
-const LAST_UNLOCKED_FLAG = 'meridian_cc_last_unlocked_at_v1';
-const THEME_PREF_FLAG = 'meridian_cc_theme_pref_v1';
-const INTRO_ENABLED_FLAG = 'meridian_cc_intro_enabled_v1';
+const PRIVACY_UI_FLAG = 'meridian_comercio_privacy_mode_v1';
+const LAST_ACTIVE_FLAG = 'meridian_comercio_last_active_v1';
+const LAST_UNLOCKED_FLAG = 'meridian_comercio_last_unlocked_at_v1';
+const THEME_PREF_FLAG = 'meridian_comercio_theme_pref_v1';
+const INTRO_ENABLED_FLAG = 'meridian_comercio_intro_enabled_v1';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';

@@ -23,10 +23,10 @@ import type { MeridianBackupPayload } from '../database/types';
  * - Merge inteligente por ID/timestamp e proteção contra sobrescrita por dispositivo vazio.
  */
 
-const CLOUD_META_KEY = 'meridian_cc_cloud_meta_v2';
-const LEGACY_CLOUD_META_KEY = 'meridian_cc_cloud_meta_v1';
-const LOCAL_UPDATED_AT_KEY = 'meridian_cc_local_updated_at_v1';
-const KEYSTORE_DB = 'MeridianKeystore';
+const CLOUD_META_KEY = 'meridian_comercio_cloud_meta_v2';
+const LEGACY_CLOUD_META_KEY = 'meridian_comercio_cloud_meta_v1';
+const LOCAL_UPDATED_AT_KEY = 'meridian_comercio_local_updated_at_v1';
+const KEYSTORE_DB = 'MeridianComercioKeystore';
 const KEYSTORE_STORE = 'keys';
 const DEVICE_KEY_ID = 'sync_device_key_v1';
 
@@ -37,7 +37,7 @@ const PBKDF2_ITERATIONS = 210000;
 const GITHUB_API = 'https://api.github.com';
 
 export const GITHUB_TOKEN_CREATE_URL =
-  'https://github.com/settings/tokens/new?description=Meridian%20Sync&scopes=gist';
+  'https://github.com/settings/tokens/new?description=Meridian&scopes=gist';
 
 interface EncryptedSecretBlob {
   iv: string;

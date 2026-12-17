@@ -14,7 +14,7 @@ import type {
   UserPreferences,
 } from './types';
 
-export const DB_NAME = 'MeridianDB';
+export const DB_NAME = 'MeridianComercioDB';
 export const DB_VERSION = 5;
 
 export const DEFAULT_ASSISTANT_URL = 'https://gemini.google.com/';
