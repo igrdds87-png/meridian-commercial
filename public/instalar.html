@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#FAFAFA" />
+    <title>Instalar Meridian</title>
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <style>
+      :root {
+        --bg: #fafafa;
+        --surface: #ffffff;
+        --border: rgba(20, 20, 20, 0.08);
+        --text: #141414;
+        --muted: #666666;
+        --accent: #b3925d;
+        --accent-text: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0e1013;
+          --surface: #16191e;
+          --border: rgba(255, 255, 255, 0.08);
+          --text: #f3f3f1;
+          --muted: #9aa0a6;
+          --accent: #b3925d;
+          --accent-text: #0e1013;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        min-height: 100dvh;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      main {
+        max-width: 440px;
+        margin: 0 auto;
+        padding: calc(32px + env(safe-area-inset-top, 0px)) 20px calc(32px + env(safe-area-inset-bottom, 0px));
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .brand img {
+        width: 42px;
+        height: 42px;
+        border-radius: 11px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 1.45rem;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      .subtitle {
+        margin: 4px 0 0;
+        font-size: 0.88rem;
+        color: var(--muted);
+        line-height: 1.45;
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .btn-primary {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 48px;
+        padding: 12px 18px;
+        border-radius: 12px;
+        background: var(--accent);
+        color: var(--accent-text);
+        font-size: 0.95rem;
+        font-weight: 600;
+        text-decoration: none;
+        text-align: center;
+      }
+      ol {
+        margin: 0;
+        padding-left: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        font-size: 0.86rem;
+        line-height: 1.5;
+        color: var(--muted);
+      }
+      ol strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+      .web-link {
+        text-align: center;
+        font-size: 0.84rem;
+        color: var(--muted);
+        text-decoration: none;
+        padding: 8px;
+      }
+      .web-link span {
+        color: var(--accent);
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="brand">
+        <img src="./icon-192.png" alt="Meridian" />
+        <div>
+          <h1>Instalar Meridian</h1>
+          <p class="subtitle">Organização pessoal, finanças, lembretes e agenda.</p>
+        </div>
+      </div>
+
+      <section class="card">
+        <a
+          class="btn-primary"
+          href="https://github.com/igrdds87-png/meridian-commercial/releases/latest/download/Meridian.apk"
+        >
+          Baixar app para Android (.apk)
+        </a>
+
+        <ol>
+          <li>
+            <strong>Baixe o arquivo</strong> — se abrir no navegador interno do WhatsApp, toque nos
+            3 pontinhos e escolha <strong>Abrir no Chrome</strong>.
+          </li>
+          <li>
+            <strong>Toque no arquivo baixado para instalar</strong> — se o Android pedir, permita
+            <strong>Instalar apps desconhecidos</strong>.
+          </li>
+          <li>
+            <strong>Abra a Meridian</strong>, entre com sua conta na nuvem em Configurações e ative
+            as notificações.
+          </li>
+        </ol>
+      </section>
+
+      <a class="web-link" href="./">
+        Usar direto pelo navegador (PC / iPhone) → <span>Abrir versão web</span>
+      </a>
+    </main>
+  </body>
+</html>
