@@ -23,6 +23,12 @@ import type {
 } from './types';
 import { computeNextRecurrenceDate, getTodayStr, normalizeRecurrenceConfig } from '../utils/dates';
 import { extractTextFromPdfRecord } from '../services/engine/pdfTextExtractor';
+import {
+  cancelCalendarEventNotification,
+  cancelReminderNotification,
+  scheduleCalendarEventNotification,
+  scheduleReminderNotification,
+} from '../services/notificationService';
 
 export interface MeridianSnapshot {
   reminders: Reminder[];
@@ -260,6 +266,7 @@ export async function saveReminder(
     deletedAt: input.deletedAt ?? null,
   };
   await db.put('reminders', record);
+  void scheduleReminderNotification(record);
   return record;
 }
 
@@ -317,6 +324,8 @@ export async function toggleReminderCompleted(reminder: Reminder): Promise<{ upd
     else await tx.store.put(spawned);
   }
   await tx.done;
+  void scheduleReminderNotification(updated);
+  if (spawned) void scheduleReminderNotification(spawned);
   return { updated, spawned };
 }
 
@@ -331,6 +340,7 @@ export async function deleteReminder(id: string): Promise<void> {
       updatedAt: now,
     });
   }
+  void cancelReminderNotification(id);
 }
 
 export async function saveReminderList(
@@ -537,12 +547,14 @@ export async function saveCalendarEvent(
     updatedAt: now,
   };
   await db.put('calendarEvents', record);
+  void scheduleCalendarEventNotification(record);
   return record;
 }
 
 export async function deleteCalendarEvent(id: string): Promise<void> {
   const db = await getDb();
   await db.delete('calendarEvents', id);
+  void cancelCalendarEventNotification(id);
 }
 
 /* ==================== ATALHOS & PREFERÊNCIAS ==================== */

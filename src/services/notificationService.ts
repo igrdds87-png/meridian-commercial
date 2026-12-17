@@ -1,31 +1,212 @@
+import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
 import type { AcademicActivity, CalendarEvent, NotificationSettings, Reminder } from '../database/types';
 import { addDays, getNowTimeStr, getTodayStr, timeToMinutes } from '../utils/dates';
 
 const notifiedSessionKeys = new Set<string>();
+const ANDROID_CHANNEL_ID = 'meridian_alerts_high';
+let channelInitialized = false;
+
+function isNativePlatform(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
+
+export function stableNotificationId(key: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i += 1) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const positive = hash >>> 0;
+  return (positive % 2147483000) + 1;
+}
+
+async function ensureAndroidChannel(): Promise<void> {
+  if (!isNativePlatform() || channelInitialized) return;
+  try {
+    await LocalNotifications.createChannel({
+      id: ANDROID_CHANNEL_ID,
+      name: 'Alertas Meridian',
+      description: 'Notificações de lembretes e compromissos agendados',
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+    });
+    channelInitialized = true;
+  } catch {
+    // ignora caso a plataforma não suporte canais
+  }
+}
+
+function parseLocalDateTime(dateStr: string, timeStr?: string): Date | null {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const [hh, mm] =
+    timeStr && /^\d{2}:\d{2}$/.test(timeStr) ? timeStr.split(':').map(Number) : [9, 0];
+  const dt = new Date(y, m - 1, d, hh, mm, 0, 0);
+  return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
+export async function cancelReminderNotification(id: string): Promise<void> {
+  if (!isNativePlatform() || !id) return;
+  try {
+    await LocalNotifications.cancel({
+      notifications: [
+        { id: stableNotificationId(`rem:${id}:at`) },
+        { id: stableNotificationId(`rem:${id}:1h`) },
+      ],
+    });
+  } catch {
+    // ignora
+  }
+}
+
+export async function scheduleReminderNotification(reminder: Reminder): Promise<void> {
+  if (!isNativePlatform() || !reminder?.id) return;
+  await cancelReminderNotification(reminder.id);
+  if (reminder.completed || reminder.deletedAt || !reminder.date) return;
+
+  const fireAt = parseLocalDateTime(reminder.date, reminder.time || '09:00');
+  if (!fireAt || fireAt.getTime() <= Date.now()) return;
+
+  try {
+    const perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') return;
+    await ensureAndroidChannel();
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: stableNotificationId(`rem:${reminder.id}:at`),
+          title: reminder.time ? `Lembrete · ${reminder.time}` : 'Lembrete · Meridian',
+          body: reminder.title,
+          channelId: ANDROID_CHANNEL_ID,
+          schedule: {
+            at: fireAt,
+            allowWhileIdle: true,
+          },
+        },
+      ],
+    });
+  } catch {
+    // ignora falha nativa sem quebrar fluxo local
+  }
+}
+
+export async function cancelCalendarEventNotification(id: string): Promise<void> {
+  if (!isNativePlatform() || !id) return;
+  try {
+    await LocalNotifications.cancel({
+      notifications: [
+        { id: stableNotificationId(`ev:${id}:at`) },
+        { id: stableNotificationId(`ev:${id}:1h`) },
+      ],
+    });
+  } catch {
+    // ignora
+  }
+}
+
+export async function scheduleCalendarEventNotification(ev: CalendarEvent): Promise<void> {
+  if (!isNativePlatform() || !ev?.id) return;
+  await cancelCalendarEventNotification(ev.id);
+  if (!ev.date) return;
+
+  const fireAt = parseLocalDateTime(ev.date, ev.allDay ? '09:00' : ev.startTime || '09:00');
+  if (!fireAt || fireAt.getTime() <= Date.now()) return;
+
+  try {
+    const perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') return;
+    await ensureAndroidChannel();
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: stableNotificationId(`ev:${ev.id}:at`),
+          title: ev.allDay
+            ? 'Compromisso (Dia inteiro)'
+            : ev.startTime
+              ? `Compromisso · ${ev.startTime}`
+              : 'Compromisso · Meridian',
+          body: ev.title,
+          channelId: ANDROID_CHANNEL_ID,
+          schedule: {
+            at: fireAt,
+            allowWhileIdle: true,
+          },
+        },
+      ],
+    });
+  } catch {
+    // ignora falha nativa sem quebrar fluxo local
+  }
+}
 
 export function isNotificationApiSupported(): boolean {
+  if (isNativePlatform()) return true;
   return typeof window !== 'undefined' && 'Notification' in window;
 }
 
 export function getNotificationPermission(): NotificationPermission | 'unsupported' {
+  if (isNativePlatform()) return 'default';
   if (!isNotificationApiSupported()) return 'unsupported';
   return Notification.permission;
 }
 
 export async function requestNotificationPermissionManual(): Promise<NotificationPermission | 'unsupported'> {
+  if (isNativePlatform()) {
+    try {
+      const res = await LocalNotifications.requestPermissions();
+      if (res.display === 'granted') {
+        await ensureAndroidChannel();
+        return 'granted';
+      }
+      return 'denied';
+    } catch {
+      return 'denied';
+    }
+  }
   if (!isNotificationApiSupported()) return 'unsupported';
   return Notification.requestPermission();
 }
 
 /**
- * Dispara notificação local utilizando prioritariamente o Service Worker da PWA
- * (obrigatório no Chrome Android PWA) com fallback para Notification API no desktop.
+ * Dispara notificação local utilizando Capacitor LocalNotifications no Android nativo,
+ * ou Service Worker da PWA / Notification API no navegador web.
  */
 export async function dispatchLocalNotification(
   tag: string,
   title: string,
   body: string
 ): Promise<boolean> {
+  if (isNativePlatform()) {
+    try {
+      const perm = await LocalNotifications.checkPermissions();
+      if (perm.display !== 'granted') return false;
+      await ensureAndroidChannel();
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: stableNotificationId(tag),
+            title,
+            body,
+            channelId: ANDROID_CHANNEL_ID,
+            schedule: {
+              at: new Date(Date.now() + 500),
+              allowWhileIdle: true,
+            },
+          },
+        ],
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   if (!isNotificationApiSupported() || Notification.permission !== 'granted') {
     return false;
   }
