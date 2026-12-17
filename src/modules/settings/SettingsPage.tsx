@@ -52,6 +52,11 @@ import {
   signUpWithEmail,
 } from '../../services/cloudSync';
 import { isSupabaseConfigured } from '../../services/supabaseClient';
+import {
+  getWebPushStatus,
+  subscribeWebPush,
+  type WebPushStatus,
+} from '../../services/webPushService';
 import { generateSaltHex, hashPinWithSalt } from '../../services/cryptoService';
 import {
   dispatchLocalNotification,
@@ -133,6 +138,25 @@ export function SettingsPage() {
 
   // Notificações
   const [notifPerm, setNotifPerm] = useState(() => getNotificationPermission());
+  const [webPushStatus, setWebPushStatus] = useState<WebPushStatus>('inactive');
+  const [webPushLoading, setWebPushLoading] = useState(false);
+
+  useEffect(() => {
+    void getWebPushStatus(cloudMeta.connected).then(setWebPushStatus);
+  }, [cloudMeta.connected]);
+
+  const handleActivateWebPush = async () => {
+    setWebPushLoading(true);
+    try {
+      const res = await subscribeWebPush();
+      setWebPushStatus(res.status);
+      showToast(res.message, res.ok ? 'success' : 'warning');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao ativar notificações Web Push.', 'danger');
+    } finally {
+      setWebPushLoading(false);
+    }
+  };
 
   useEffect(() => {
     void isPlatformBiometricAvailable().then(setBiometricSupported);
@@ -612,6 +636,43 @@ export function SettingsPage() {
         </section>
       )}
 
+      {/* AVISO DISCRETO DE WEB PUSH (PWA / NAVEGADOR) QUANDO LOGADO E AINDA SEM PUSH ATIVO */}
+      {cloudMeta.connected &&
+        webPushStatus !== 'native_apk' &&
+        webPushStatus !== 'active' &&
+        webPushStatus !== 'unsupported' &&
+        webPushStatus !== 'unconfigured' && (
+          <section
+            className="card"
+            style={{
+              padding: '14px 18px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+              {webPushStatus === 'needs_install'
+                ? 'No iPhone, toque em Compartilhar → "Adicionar à Tela de Início" e abra por lá para ativar notificações com o app fechado.'
+                : 'Ative as notificações Web Push para receber lembretes mesmo com o app fechado.'}
+            </div>
+            {webPushStatus !== 'needs_install' && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ minHeight: 36, fontSize: '0.8rem', padding: '0 12px' }}
+                disabled={webPushLoading}
+                onClick={() => void handleActivateWebPush()}
+              >
+                <Bell size={14} color="var(--accent-bronze)" />
+                <span>{webPushLoading ? 'Ativando...' : 'Ativar notificações'}</span>
+              </button>
+            )}
+          </section>
+        )}
+
       {/* APARÊNCIA (TEMA: SISTEMA / CLARO / ESCURO) */}
       <section className="card" style={{ padding: 20 }}>
         <div
@@ -667,6 +728,56 @@ export function SettingsPage() {
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {webPushStatus !== 'native_apk' && webPushStatus !== 'unsupported' && (
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--bg-elevated)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '0.88rem', fontWeight: 500 }}>
+                  Web Push (app fechado · Android / iPhone PWA):{' '}
+                  <strong>
+                    {webPushStatus === 'active'
+                      ? 'Ativas'
+                      : webPushStatus === 'needs_install'
+                        ? 'Precisa instalar na Tela de Início no iPhone'
+                        : 'Desativadas'}
+                  </strong>
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  {webPushStatus === 'needs_install'
+                    ? 'Toque em Compartilhar → "Adicionar à Tela de Início" no Safari e abra o app instalado.'
+                    : webPushStatus === 'needs_login'
+                      ? 'Entre na sua conta na nuvem acima para ativar.'
+                      : 'Dispara alertas no celular mesmo com o navegador fechado.'}
+                </div>
+              </div>
+              {webPushStatus !== 'active' &&
+                webPushStatus !== 'needs_install' &&
+                webPushStatus !== 'needs_login' &&
+                webPushStatus !== 'unconfigured' && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ minHeight: 36, fontSize: '0.8rem', padding: '0 12px' }}
+                    disabled={webPushLoading}
+                    onClick={() => void handleActivateWebPush()}
+                  >
+                    <Bell size={14} />
+                    <span>{webPushLoading ? 'Ativando...' : 'Ativar notificações'}</span>
+                  </button>
+                )}
+            </div>
+          )}
+
           <label
             style={{
               display: 'flex',
@@ -1202,6 +1313,56 @@ export function SettingsPage() {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {webPushStatus !== 'native_apk' && webPushStatus !== 'unsupported' && (
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--bg-elevated)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '0.88rem', fontWeight: 500 }}>
+                  Web Push (app fechado · Android / iPhone PWA):{' '}
+                  <strong>
+                    {webPushStatus === 'active'
+                      ? 'Ativas'
+                      : webPushStatus === 'needs_install'
+                        ? 'Precisa instalar na Tela de Início no iPhone'
+                        : 'Desativadas'}
+                  </strong>
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  {webPushStatus === 'needs_install'
+                    ? 'Toque em Compartilhar → "Adicionar à Tela de Início" no Safari e abra o app instalado.'
+                    : webPushStatus === 'needs_login'
+                      ? 'Entre na sua conta na nuvem acima para ativar.'
+                      : 'Dispara alertas no celular mesmo com o navegador fechado.'}
+                </div>
+              </div>
+              {webPushStatus !== 'active' &&
+                webPushStatus !== 'needs_install' &&
+                webPushStatus !== 'needs_login' &&
+                webPushStatus !== 'unconfigured' && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ minHeight: 36, fontSize: '0.8rem', padding: '0 12px' }}
+                    disabled={webPushLoading}
+                    onClick={() => void handleActivateWebPush()}
+                  >
+                    <Bell size={14} />
+                    <span>{webPushLoading ? 'Ativando...' : 'Ativar notificações'}</span>
+                  </button>
+                )}
+            </div>
+          )}
+
           <label
             style={{
               display: 'flex',
