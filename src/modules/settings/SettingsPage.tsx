@@ -48,6 +48,7 @@ import {
   disconnectCloudSync,
   migrateLegacyFinanceFromCloud,
   signInWithEmail,
+  signInWithGoogle,
   signUpWithEmail,
 } from '../../services/cloudSync';
 import { isSupabaseConfigured } from '../../services/supabaseClient';
@@ -78,10 +79,11 @@ export function SettingsPage() {
   } = useApp();
   const navigate = useNavigate();
 
-  // Conta na Nuvem (Supabase: E-mail/Senha)
+  // Conta na Nuvem (Supabase: Google + E-mail/Senha)
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [showEmailAuth, setShowEmailAuth] = useState(false);
   const [cloudConnecting, setCloudConnecting] = useState(false);
   const [cloudError, setCloudError] = useState('');
 
@@ -148,6 +150,18 @@ export function SettingsPage() {
   }, [data.userPreferences]);
 
   /* ==================== CONTA NA NUVEM (SUPABASE) ==================== */
+  const handleGoogleLogin = async () => {
+    setCloudError('');
+    setCloudConnecting(true);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setCloudError(err instanceof Error ? err.message : 'Erro ao entrar com Google.');
+    } finally {
+      setCloudConnecting(false);
+    }
+  };
+
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setCloudError('');
@@ -807,64 +821,82 @@ export function SettingsPage() {
 
             {cloudError && <div className="form-error">{cloudError}</div>}
 
-            <form className="form-grid" onSubmit={(e) => void handleEmailAuth(e)}>
-              <div className="fin-segment">
-                <button
-                  type="button"
-                  className={`fin-segment-btn ${authMode === 'login' ? 'active' : ''}`}
-                  onClick={() => setAuthMode('login')}
-                >
-                  Entrar
-                </button>
-                <button
-                  type="button"
-                  className={`fin-segment-btn ${authMode === 'signup' ? 'active' : ''}`}
-                  onClick={() => setAuthMode('signup')}
-                >
-                  Criar conta
-                </button>
-              </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={cloudConnecting || !isSupabaseConfigured}
+              onClick={() => void handleGoogleLogin()}
+            >
+              <Cloud size={15} />
+              <span>{cloudConnecting ? 'Conectando...' : 'Entrar com Google'}</span>
+            </button>
 
-              <label className="field">
-                <span className="field-label">E-mail</span>
-                <input
-                  type="email"
-                  className="input"
-                  value={authEmail}
-                  onChange={(e) => setAuthEmail(e.target.value)}
-                  placeholder="voce@email.com"
-                  required
-                />
-              </label>
-
-              <label className="field">
-                <span className="field-label">Senha</span>
-                <input
-                  type="password"
-                  className="input"
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="Mínimo 6 caracteres"
-                  minLength={6}
-                  required
-                />
-              </label>
-
+            <div>
               <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={cloudConnecting || !isSupabaseConfigured}
+                type="button"
+                className="btn btn-ghost"
+                style={{ padding: '0 4px', minHeight: 30, fontSize: '0.8rem' }}
+                onClick={() => setShowEmailAuth((v) => !v)}
               >
-                <Cloud size={15} />
-                <span>
-                  {cloudConnecting
-                    ? 'Conectando...'
-                    : authMode === 'login'
-                      ? 'Entrar na nuvem'
-                      : 'Criar conta na nuvem'}
-                </span>
+                {showEmailAuth ? 'Ocultar login com e-mail' : 'Ou entrar com e-mail e senha'}
               </button>
-            </form>
+            </div>
+
+            {showEmailAuth && (
+              <form className="form-grid" onSubmit={(e) => void handleEmailAuth(e)}>
+                <div className="fin-segment">
+                  <button
+                    type="button"
+                    className={`fin-segment-btn ${authMode === 'login' ? 'active' : ''}`}
+                    onClick={() => setAuthMode('login')}
+                  >
+                    Entrar
+                  </button>
+                  <button
+                    type="button"
+                    className={`fin-segment-btn ${authMode === 'signup' ? 'active' : ''}`}
+                    onClick={() => setAuthMode('signup')}
+                  >
+                    Criar conta
+                  </button>
+                </div>
+
+                <label className="field">
+                  <span className="field-label">E-mail</span>
+                  <input
+                    type="email"
+                    className="input"
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="voce@email.com"
+                    required
+                  />
+                </label>
+
+                <label className="field">
+                  <span className="field-label">Senha</span>
+                  <input
+                    type="password"
+                    className="input"
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="Mínimo 6 caracteres"
+                    minLength={6}
+                    required
+                  />
+                </label>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button
+                    type="submit"
+                    className="btn btn-secondary"
+                    disabled={cloudConnecting || !isSupabaseConfigured}
+                  >
+                    {authMode === 'login' ? 'Entrar' : 'Criar conta'}
+                  </button>
+                </div>
+              </form>
+            )}
 
             <div
               style={{

@@ -1,0 +1,15 @@
+project_id = "meridian-comercio"
+
+[auth]
+site_url = "https://igrdds87-png.github.io/meridian-commercial/"
+additional_redirect_urls = [
+  "com.igordias.meridian://login-callback",
+  "https://igrdds87-png.github.io/meridian-commercial/",
+  "https://igrdds87-png.github.io/meridian-commercial/**"
+]
+
+[auth.external.google]
+enabled = true
+client_id = "env(GOOGLE_CLIENT_ID)"
+secret = "env(GOOGLE_CLIENT_SECRET)"
+skip_nonce_check = false
