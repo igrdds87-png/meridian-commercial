@@ -504,12 +504,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     const runCheck = () => {
-      checkAndFireUpcomingNotifications(
-        data.notificationSettings,
-        data.calendarEvents,
-        data.reminders,
-        data.academicActivities
-      );
+      void Promise.resolve()
+        .then(() => {
+          checkAndFireUpcomingNotifications(
+            data.notificationSettings,
+            data.calendarEvents,
+            data.reminders,
+            data.academicActivities
+          );
+        })
+        .catch(() => {});
     };
     runCheck();
     const timer = window.setInterval(runCheck, 60_000);

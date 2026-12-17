@@ -15,14 +15,22 @@ function isNativePlatform(): boolean {
   }
 }
 
+function isWebNotificationAvailable(): boolean {
+  try {
+    return typeof window !== 'undefined' && typeof window.Notification !== 'undefined';
+  } catch {
+    return false;
+  }
+}
+
 export function stableNotificationId(key: string): number {
   let hash = 2166136261;
   for (let i = 0; i < key.length; i += 1) {
     hash ^= key.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
-  const positive = hash >>> 0;
-  return (positive % 2147483000) + 1;
+  const safe = Math.abs(Math.trunc(hash)) % 2147483000;
+  return safe > 0 ? safe : 1;
 }
 
 async function ensureAndroidChannel(): Promise<void> {
@@ -32,13 +40,66 @@ async function ensureAndroidChannel(): Promise<void> {
       id: ANDROID_CHANNEL_ID,
       name: 'Alertas Meridian',
       description: 'Notificações de lembretes e compromissos agendados',
-      importance: 5,
+      importance: 4,
       visibility: 1,
       vibration: true,
     });
     channelInitialized = true;
   } catch {
     // ignora caso a plataforma não suporte canais
+  }
+}
+
+async function scheduleNativeSafe(
+  id: number,
+  title: string,
+  body: string,
+  fireAt: Date
+): Promise<boolean> {
+  if (!isNativePlatform()) return false;
+  if (!Number.isInteger(id) || id <= 0 || id > 2147483647) return false;
+  if (!(fireAt instanceof Date) || Number.isNaN(fireAt.getTime())) return false;
+  if (fireAt.getTime() <= Date.now() + 1000) return false;
+
+  try {
+    const perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') return false;
+    await ensureAndroidChannel();
+    try {
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id,
+            title,
+            body,
+            channelId: ANDROID_CHANNEL_ID,
+            schedule: {
+              at: fireAt,
+              allowWhileIdle: true,
+            },
+          },
+        ],
+      });
+      return true;
+    } catch {
+      // Fallback para Android 12+/14+ sem permissão de alarme exato (SCHEDULE_EXACT_ALARM)
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id,
+            title,
+            body,
+            channelId: ANDROID_CHANNEL_ID,
+            schedule: {
+              at: fireAt,
+            },
+          },
+        ],
+      });
+      return true;
+    }
+  } catch {
+    return false;
   }
 }
 
@@ -71,29 +132,14 @@ export async function scheduleReminderNotification(reminder: Reminder): Promise<
   if (reminder.completed || reminder.deletedAt || !reminder.date) return;
 
   const fireAt = parseLocalDateTime(reminder.date, reminder.time || '09:00');
-  if (!fireAt || fireAt.getTime() <= Date.now()) return;
+  if (!fireAt || fireAt.getTime() <= Date.now() + 1000) return;
 
-  try {
-    const perm = await LocalNotifications.checkPermissions();
-    if (perm.display !== 'granted') return;
-    await ensureAndroidChannel();
-    await LocalNotifications.schedule({
-      notifications: [
-        {
-          id: stableNotificationId(`rem:${reminder.id}:at`),
-          title: reminder.time ? `Lembrete · ${reminder.time}` : 'Lembrete · Meridian',
-          body: reminder.title,
-          channelId: ANDROID_CHANNEL_ID,
-          schedule: {
-            at: fireAt,
-            allowWhileIdle: true,
-          },
-        },
-      ],
-    });
-  } catch {
-    // ignora falha nativa sem quebrar fluxo local
-  }
+  await scheduleNativeSafe(
+    stableNotificationId(`rem:${reminder.id}:at`),
+    reminder.time ? `Lembrete · ${reminder.time}` : 'Lembrete · Meridian',
+    reminder.title,
+    fireAt
+  );
 }
 
 export async function cancelCalendarEventNotification(id: string): Promise<void> {
@@ -116,44 +162,33 @@ export async function scheduleCalendarEventNotification(ev: CalendarEvent): Prom
   if (!ev.date) return;
 
   const fireAt = parseLocalDateTime(ev.date, ev.allDay ? '09:00' : ev.startTime || '09:00');
-  if (!fireAt || fireAt.getTime() <= Date.now()) return;
+  if (!fireAt || fireAt.getTime() <= Date.now() + 1000) return;
 
-  try {
-    const perm = await LocalNotifications.checkPermissions();
-    if (perm.display !== 'granted') return;
-    await ensureAndroidChannel();
-    await LocalNotifications.schedule({
-      notifications: [
-        {
-          id: stableNotificationId(`ev:${ev.id}:at`),
-          title: ev.allDay
-            ? 'Compromisso (Dia inteiro)'
-            : ev.startTime
-              ? `Compromisso · ${ev.startTime}`
-              : 'Compromisso · Meridian',
-          body: ev.title,
-          channelId: ANDROID_CHANNEL_ID,
-          schedule: {
-            at: fireAt,
-            allowWhileIdle: true,
-          },
-        },
-      ],
-    });
-  } catch {
-    // ignora falha nativa sem quebrar fluxo local
-  }
+  await scheduleNativeSafe(
+    stableNotificationId(`ev:${ev.id}:at`),
+    ev.allDay
+      ? 'Compromisso (Dia inteiro)'
+      : ev.startTime
+        ? `Compromisso · ${ev.startTime}`
+        : 'Compromisso · Meridian',
+    ev.title,
+    fireAt
+  );
 }
 
 export function isNotificationApiSupported(): boolean {
   if (isNativePlatform()) return true;
-  return typeof window !== 'undefined' && 'Notification' in window;
+  return isWebNotificationAvailable();
 }
 
 export function getNotificationPermission(): NotificationPermission | 'unsupported' {
   if (isNativePlatform()) return 'default';
-  if (!isNotificationApiSupported()) return 'unsupported';
-  return Notification.permission;
+  if (!isWebNotificationAvailable()) return 'unsupported';
+  try {
+    return window.Notification.permission;
+  } catch {
+    return 'unsupported';
+  }
 }
 
 export async function requestNotificationPermissionManual(): Promise<NotificationPermission | 'unsupported'> {
@@ -169,8 +204,12 @@ export async function requestNotificationPermissionManual(): Promise<Notificatio
       return 'denied';
     }
   }
-  if (!isNotificationApiSupported()) return 'unsupported';
-  return Notification.requestPermission();
+  if (!isWebNotificationAvailable()) return 'unsupported';
+  try {
+    return await window.Notification.requestPermission();
+  } catch {
+    return 'denied';
+  }
 }
 
 /**
@@ -183,31 +222,18 @@ export async function dispatchLocalNotification(
   body: string
 ): Promise<boolean> {
   if (isNativePlatform()) {
-    try {
-      const perm = await LocalNotifications.checkPermissions();
-      if (perm.display !== 'granted') return false;
-      await ensureAndroidChannel();
-      await LocalNotifications.schedule({
-        notifications: [
-          {
-            id: stableNotificationId(tag),
-            title,
-            body,
-            channelId: ANDROID_CHANNEL_ID,
-            schedule: {
-              at: new Date(Date.now() + 500),
-              allowWhileIdle: true,
-            },
-          },
-        ],
-      });
-      return true;
-    } catch {
-      return false;
-    }
+    return scheduleNativeSafe(
+      stableNotificationId(tag),
+      title,
+      body,
+      new Date(Date.now() + 1500)
+    );
   }
 
-  if (!isNotificationApiSupported() || Notification.permission !== 'granted') {
+  if (!isWebNotificationAvailable()) return false;
+  try {
+    if (window.Notification.permission !== 'granted') return false;
+  } catch {
     return false;
   }
 
@@ -282,7 +308,13 @@ export function checkAndFireUpcomingNotifications(
   reminders: Reminder[],
   activities: AcademicActivity[]
 ): void {
-  if (!settings.enabled || !isNotificationApiSupported() || Notification.permission !== 'granted') {
+  if (!settings.enabled) return;
+  // No Android nativo, os alertas já são agendados diretamente no sistema operacional via LocalNotifications
+  if (isNativePlatform()) return;
+  if (!isWebNotificationAvailable()) return;
+  try {
+    if (window.Notification.permission !== 'granted') return;
+  } catch {
     return;
   }
 
