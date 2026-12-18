@@ -845,15 +845,29 @@ export function FacultyPage() {
         </div>
 
         <div className="module-actions">
-          <a
-            href={portalUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn btn-secondary"
-          >
-            <span>Portal AVA CEAP</span>
-            <ExternalLink size={15} />
-          </a>
+          {isSafeHttpsUrl(portalUrl) ? (
+            <a
+              href={portalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-secondary"
+            >
+              <span>Portal Acadêmico</span>
+              <ExternalLink size={15} />
+            </a>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                showToast('Informe o link do portal da sua faculdade em Configurações.', 'info');
+                window.location.hash = '#/configuracoes';
+              }}
+            >
+              <span>Configurar Portal</span>
+              <ExternalLink size={15} />
+            </button>
+          )}
 
           {tab === 'subjects' ? (
             <button type="button" className="btn btn-primary" onClick={openNewSubject}>
