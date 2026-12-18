@@ -297,7 +297,9 @@ export function FinanceExtratoTab({
                       <div className="fin-item-main">
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           <span className="fin-item-title">{row.title}</span>
-                          <span className="badge">{row.category}</span>
+                          {row.category.trim().toLowerCase() !== row.title.trim().toLowerCase() && (
+                            <span className="badge">{row.category}</span>
+                          )}
                         </div>
                         <div className="fin-item-meta">
                           {formatDateBr(row.date)}
