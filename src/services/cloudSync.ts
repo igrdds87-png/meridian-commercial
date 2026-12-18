@@ -512,25 +512,31 @@ export async function pushEncryptedSyncNow(): Promise<{ syncedAt: string; update
     const localPayload = await buildBackupPayload({ includeDeleted: true });
     const nowIso = new Date().toISOString();
 
-    const { error } = await client.from(STATE_TABLE).upsert(
-      {
-        user_id: user.id,
-        payload: localPayload,
-        updated_at: nowIso,
-      },
-      { onConflict: 'user_id' }
-    );
+    const { data: upserted, error } = await client
+      .from(STATE_TABLE)
+      .upsert(
+        {
+          user_id: user.id,
+          payload: localPayload,
+          updated_at: nowIso,
+        },
+        { onConflict: 'user_id' }
+      )
+      .select('updated_at')
+      .maybeSingle();
 
     if (error) {
       throw new Error(`Erro ao enviar dados para a nuvem: ${error.message}`);
     }
+
+    const savedRemoteTs = String(upserted?.updated_at || nowIso);
 
     saveCloudSyncMeta({
       connected: true,
       username: user.email,
       userId: user.id,
       lastSyncedAt: nowIso,
-      lastRemoteUpdatedAt: nowIso,
+      lastRemoteUpdatedAt: savedRemoteTs,
     });
 
     return { syncedAt: nowIso, updatedLocally: false };
@@ -584,11 +590,40 @@ export async function syncWithCloudNow(): Promise<{
     const remotePayload = validateAndSanitizeBackup(row.payload);
     const localHas = hasMeaningfulData(localPayload);
     const remoteHas = hasMeaningfulData(remotePayload);
+    const meta = loadCloudSyncMeta();
+    const remoteUpdatedAtStr = String(row.updated_at || '');
+    const localUpdatedMs = Date.parse(getLocalUpdatedAt() || '') || 0;
+    const lastSyncedMs = Date.parse(meta.lastSyncedAt || '') || 0;
+    const localDirty = localUpdatedMs > lastSyncedMs;
+    const remoteChanged =
+      !meta.lastRemoteUpdatedAt ||
+      (Boolean(remoteUpdatedAtStr) && remoteUpdatedAtStr !== meta.lastRemoteUpdatedAt);
 
     let updatedLocally = false;
     let pushedRemotely = false;
+    let finalRemoteUpdatedAt = remoteUpdatedAtStr || nowIso;
 
-    if (remoteHas && !localHas) {
+    if (!remoteChanged) {
+      // Nuvem não mudou desde o último sync: nunca ressuscitar itens apagados localmente
+      if (localDirty) {
+        const { data: upserted, error: upsertErr } = await client
+          .from(STATE_TABLE)
+          .upsert(
+            {
+              user_id: user.id,
+              payload: localPayload,
+              updated_at: nowIso,
+            },
+            { onConflict: 'user_id' }
+          )
+          .select('updated_at')
+          .maybeSingle();
+        if (upsertErr) throw new Error(`Erro ao enviar alterações para a nuvem: ${upsertErr.message}`);
+        finalRemoteUpdatedAt = String(upserted?.updated_at || nowIso);
+        pushedRemotely = true;
+      }
+    } else if (remoteHas && (!localHas || !localDirty)) {
+      // Outro aparelho atualizou a nuvem e não há edição local pendente: pull limpo
       const restored: MeridianBackupPayload = {
         ...remotePayload,
         data: {
@@ -602,30 +637,41 @@ export async function syncWithCloudNow(): Promise<{
       await applyImportedBackup(restored, 'replace', { downloadSafetyBackup: false });
       updatedLocally = true;
     } else if (remoteHas && localHas) {
+      // Conflito simultâneo real: mescla segura
       const merged = mergeMeridianPayloads(localPayload, remotePayload);
       merged.data.userPreferences.onboardingCompleted = true;
       await applyImportedBackup(merged, 'replace', { downloadSafetyBackup: false });
       updatedLocally = true;
-      const { error: upsertErr } = await client.from(STATE_TABLE).upsert(
-        {
-          user_id: user.id,
-          payload: merged,
-          updated_at: nowIso,
-        },
-        { onConflict: 'user_id' }
-      );
+      const { data: upserted, error: upsertErr } = await client
+        .from(STATE_TABLE)
+        .upsert(
+          {
+            user_id: user.id,
+            payload: merged,
+            updated_at: nowIso,
+          },
+          { onConflict: 'user_id' }
+        )
+        .select('updated_at')
+        .maybeSingle();
       if (upsertErr) throw new Error(`Erro ao mesclar na nuvem: ${upsertErr.message}`);
+      finalRemoteUpdatedAt = String(upserted?.updated_at || nowIso);
       pushedRemotely = true;
     } else if (localHas && !remoteHas) {
-      const { error: upsertErr } = await client.from(STATE_TABLE).upsert(
-        {
-          user_id: user.id,
-          payload: localPayload,
-          updated_at: nowIso,
-        },
-        { onConflict: 'user_id' }
-      );
+      const { data: upserted, error: upsertErr } = await client
+        .from(STATE_TABLE)
+        .upsert(
+          {
+            user_id: user.id,
+            payload: localPayload,
+            updated_at: nowIso,
+          },
+          { onConflict: 'user_id' }
+        )
+        .select('updated_at')
+        .maybeSingle();
       if (upsertErr) throw new Error(`Erro ao enviar na nuvem: ${upsertErr.message}`);
+      finalRemoteUpdatedAt = String(upserted?.updated_at || nowIso);
       pushedRemotely = true;
     }
 
@@ -634,7 +680,7 @@ export async function syncWithCloudNow(): Promise<{
       username: user.email,
       userId: user.id,
       lastSyncedAt: nowIso,
-      lastRemoteUpdatedAt: String(row.updated_at || nowIso),
+      lastRemoteUpdatedAt: finalRemoteUpdatedAt,
     });
 
     return { updatedLocally, pushedRemotely, syncedAt: nowIso };

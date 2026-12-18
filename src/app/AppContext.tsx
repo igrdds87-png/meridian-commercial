@@ -266,7 +266,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     pushTimerRef.current = window.setTimeout(() => {
       void runQueuedCloudPush();
-    }, 350);
+    }, 150);
   }, [runQueuedCloudPush]);
 
   const refreshData = useCallback(
