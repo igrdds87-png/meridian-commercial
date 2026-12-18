@@ -39,8 +39,8 @@ function formatDayHeaderBr(isoDate: string): string {
 type ExtratoFilter = 'todos' | 'entradas' | 'saidas';
 
 type ExtratoSource =
-  | { type: 'fixed_income'; field: 'salario' | 'extra' }
-  | { type: 'income_entry'; id: string }
+  | { type: 'fixed_income'; field: 'salario' | 'extra'; amount: number }
+  | { type: 'income_entry'; entry: FinanceIncomeEntry }
   | { type: 'daily_expense'; id: string }
   | { type: 'expense'; expense: ProjectedFinanceExpense };
 
@@ -61,6 +61,8 @@ interface FinanceExtratoTabProps {
   incomeInfo: MonthIncomeInfo;
   monthIncomes: FinanceIncomeEntry[];
   monthExpenses: ProjectedFinanceExpense[];
+  onEditIncomeEntry?: (entry: FinanceIncomeEntry) => void;
+  onEditFixedIncome?: (field: 'salario' | 'extra', currentAmount: number) => void;
   onDeleteIncomeEntry?: (id: string) => void;
   onDeleteFixedIncome?: (field: 'salario' | 'extra') => void;
   onDeleteDailyExpense?: (id: string) => void;
@@ -74,6 +76,8 @@ export function FinanceExtratoTab({
   incomeInfo,
   monthIncomes,
   monthExpenses,
+  onEditIncomeEntry,
+  onEditFixedIncome,
   onDeleteIncomeEntry,
   onDeleteFixedIncome,
   onDeleteDailyExpense,
@@ -94,7 +98,7 @@ export function FinanceExtratoTab({
         category: 'Salário',
         amount: incomeInfo.salario,
         meta: 'Repete todo mês',
-        source: { type: 'fixed_income', field: 'salario' },
+        source: { type: 'fixed_income', field: 'salario', amount: incomeInfo.salario },
       });
     }
 
@@ -107,7 +111,7 @@ export function FinanceExtratoTab({
         category: 'Renda extra',
         amount: incomeInfo.extra,
         meta: 'Repete todo mês',
-        source: { type: 'fixed_income', field: 'extra' },
+        source: { type: 'fixed_income', field: 'extra', amount: incomeInfo.extra },
       });
     }
 
@@ -121,7 +125,7 @@ export function FinanceExtratoTab({
         category: inc.categoria || 'Receita',
         amount: Number(inc.valor) || 0,
         meta: status === 'recebido' ? 'Recebido' : 'Previsto',
-        source: { type: 'income_entry', id: inc.id },
+        source: { type: 'income_entry', entry: inc },
       });
     }
 
@@ -136,21 +140,30 @@ export function FinanceExtratoTab({
         title: d.nome,
         category: d.categoria || 'Gasto avulso',
         amount: Number(d.valor) || 0,
-        meta: d.observacao || 'Conta / Pix',
+        meta: d.observacao || 'Avulso',
         source: { type: 'daily_expense', id: d.id },
       });
     }
 
     for (const exp of monthExpenses) {
       const dayStr = String(exp.diaVencimento ?? 1).padStart(2, '0');
+      const tipoLabel =
+        exp.tipo === 'cartao'
+          ? 'Cartão'
+          : exp.recorrente
+            ? 'Fixa / Mensal'
+            : exp.totalParcelas > 1
+              ? 'Parcelada'
+              : 'À vista';
+      const normalizedCat = exp.categoria === 'Namorada' ? 'Presentes' : exp.categoria || 'Outros';
       list.push({
         id: `exp-${exp.id}-${currentMonth}`,
         kind: 'saida',
         date: `${currentMonth}-${dayStr}`,
         title: exp.nome,
-        category: exp.categoria || 'Conta',
+        category: normalizedCat,
         amount: Number(exp.valor) || 0,
-        meta: `${exp.tipo === 'cartao' ? 'Cartão' : 'Conta fixa'} · ${exp.pago ? 'Pago' : 'Pendente'}`,
+        meta: `${tipoLabel} · ${exp.pago ? 'Pago' : 'Pendente'}`,
         source: { type: 'expense', expense: exp },
       });
     }
@@ -299,12 +312,22 @@ export function FinanceExtratoTab({
                           {formatCurrency(row.amount)}
                         </strong>
 
-                        {row.source.type === 'expense' && onEditExpense && (
+                        {((row.source.type === 'expense' && onEditExpense) ||
+                          (row.source.type === 'income_entry' && onEditIncomeEntry) ||
+                          (row.source.type === 'fixed_income' && onEditFixedIncome)) && (
                           <button
                             type="button"
                             className="icon-btn"
                             style={{ width: 28, height: 28 }}
-                            onClick={() => onEditExpense(row.source.type === 'expense' ? row.source.expense : (undefined as never))}
+                            onClick={() => {
+                              if (row.source.type === 'expense') {
+                                onEditExpense?.(row.source.expense);
+                              } else if (row.source.type === 'income_entry') {
+                                onEditIncomeEntry?.(row.source.entry);
+                              } else if (row.source.type === 'fixed_income') {
+                                onEditFixedIncome?.(row.source.field, row.source.amount);
+                              }
+                            }}
                             aria-label={`Editar ${row.title}`}
                             title="Editar"
                           >
@@ -318,7 +341,7 @@ export function FinanceExtratoTab({
                           style={{ width: 28, height: 28 }}
                           onClick={() => {
                             if (row.source.type === 'income_entry') {
-                              onDeleteIncomeEntry?.(row.source.id);
+                              onDeleteIncomeEntry?.(row.source.entry.id);
                             } else if (row.source.type === 'fixed_income') {
                               onDeleteFixedIncome?.(row.source.field);
                             } else if (row.source.type === 'daily_expense') {

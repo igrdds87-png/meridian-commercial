@@ -358,6 +358,13 @@ export async function signInWithGoogle(): Promise<void> {
     return;
   }
 
+  try {
+    if (window.location.hash && !window.location.hash.includes('access_token')) {
+      sessionStorage.setItem('meridian_oauth_return_hash', window.location.hash);
+    }
+  } catch {
+    // ignore
+  }
   const redirectTo = `${window.location.origin}${window.location.pathname}`;
   const { error } = await client.auth.signInWithOAuth({
     provider: 'google',

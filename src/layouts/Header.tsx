@@ -9,7 +9,6 @@ import {
   Link2,
   Mail,
   Plus,
-  Scale,
   Settings,
   Sparkles,
   Wallet,
@@ -25,7 +24,6 @@ import { formatUserGreeting } from '../utils/greeting';
 function formatQuickLabel(label: string): string {
   const lower = label.trim().toLowerCase();
   if (lower === 'google drive') return 'Google Drive';
-  if (lower.startsWith('cejusc')) return 'CEJUSC';
   return label;
 }
 
@@ -36,9 +34,6 @@ function renderQuickIcon(label: string) {
   }
   if (lower.includes('drive')) {
     return <HardDrive size={14} strokeWidth={1.7} />;
-  }
-  if (lower.includes('cejusc') || lower.includes('jusbrasil')) {
-    return <Scale size={14} strokeWidth={1.7} />;
   }
   return <Link2 size={14} strokeWidth={1.7} />;
 }

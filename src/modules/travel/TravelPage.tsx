@@ -103,19 +103,36 @@ function buildDaysBetween(startIso?: string, endIso?: string, existingDays: Trip
   const diffDays = Math.min(45, Math.max(0, Math.round((end.getTime() - start.getTime()) / 86400000)));
 
   const existingByDate = new Map(existingDays.filter((d) => d.date).map((d) => [d.date, d]));
+  const usedPrev = new Set<TripDay>();
+  const usedIds = new Set<string>();
   const result: TripDay[] = [];
 
   for (let i = 0; i <= diffDays; i += 1) {
     const dt = new Date(sy, sm - 1, sd + i);
     const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-    const prev = existingByDate.get(iso) || existingDays[i];
+    const byDate = existingByDate.get(iso);
+    const byIndex = existingDays[i];
+    const prev =
+      byDate && !usedPrev.has(byDate)
+        ? byDate
+        : byIndex && !byIndex.date && !usedPrev.has(byIndex)
+          ? byIndex
+          : undefined;
+    if (prev) usedPrev.add(prev);
+
+    let dayId = prev?.id || `day-${iso}`;
+    if (usedIds.has(dayId)) {
+      dayId = `day-${iso}-${i + 1}`;
+    }
+    usedIds.add(dayId);
+
     result.push({
-      id: prev?.id || `day-${i + 1}`,
+      id: dayId,
       dayNumber: i + 1,
       title: `Dia ${i + 1} · ${formatBrDate(iso)}`,
       date: iso,
       subtitle: prev?.subtitle || 'Roteiro do dia',
-      activities: prev?.activities || [],
+      activities: prev?.activities ? [...prev.activities] : [],
     });
   }
 

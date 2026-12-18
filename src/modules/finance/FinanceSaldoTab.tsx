@@ -74,6 +74,9 @@ export function FinanceSaldoTab({
     (projecaoSobraMes + totalAReceber).toFixed(2)
   );
 
+  const fmtSigned = (val: number, sign: '+' | '−') =>
+    Math.abs(val) < 0.005 ? formatCurrency(0) : `${sign}${formatCurrency(Math.abs(val))}`;
+
   const openNewReceivable = () => {
     setEditingItem(null);
     setFormNome('');
@@ -308,19 +311,30 @@ export function FinanceSaldoTab({
 
         <div className="fin-divider-list">
           <div className="fin-static-row">
-            <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Receitas previstas</span>
-            <strong className="fin-num" style={{ color: 'var(--status-success)' }}>
-              +{formatCurrency(receitasPrevistas)}
+            <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Receitas do mês</span>
+            <strong
+              className="fin-num"
+              style={{ color: receitasPrevistas > 0 ? 'var(--status-success)' : 'var(--text-primary)' }}
+            >
+              {fmtSigned(receitasPrevistas, '+')}
             </strong>
           </div>
           <div className="fin-static-row">
             <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Dinheiro gasto no mês</span>
-            <strong className="fin-num">−{formatCurrency(gastosMesTotal)}</strong>
+            <strong className="fin-num">{fmtSigned(gastosMesTotal, '−')}</strong>
           </div>
           <div className="fin-static-row">
             <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Contas pendentes</span>
-            <strong className="fin-num">−{formatCurrency(despesasPendentes)}</strong>
+            <strong className="fin-num">{fmtSigned(despesasPendentes, '−')}</strong>
           </div>
+          {totalAReceber > 0 && (
+            <div className="fin-static-row">
+              <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Pessoas me devendo</span>
+              <strong className="fin-num" style={{ color: 'var(--status-success)' }}>
+                {fmtSigned(totalAReceber, '+')}
+              </strong>
+            </div>
+          )}
           <div className="fin-static-row">
             <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Projeção final</span>
             <strong

@@ -749,7 +749,7 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* MÓDULOS & PERFIL */}
+      {/* MÓDULOS ATIVOS */}
       <section className="card" style={{ padding: 20 }}>
         <h2 style={{ margin: '0 0 4px', fontSize: '0.96rem', fontWeight: 600 }}>Módulos ativos</h2>
         <p style={{ margin: '0 0 14px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
@@ -757,56 +757,6 @@ export function SettingsPage() {
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {webPushStatus !== 'native_apk' && webPushStatus !== 'unsupported' && (
-            <div
-              style={{
-                padding: '12px 14px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: 'var(--bg-elevated)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                flexWrap: 'wrap',
-              }}
-            >
-              <div>
-                <div style={{ fontSize: '0.88rem', fontWeight: 500 }}>
-                  Web Push (app fechado · Android / iPhone PWA):{' '}
-                  <strong>
-                    {webPushStatus === 'active'
-                      ? 'Ativas'
-                      : webPushStatus === 'needs_install'
-                        ? 'Precisa instalar na Tela de Início no iPhone'
-                        : 'Desativadas'}
-                  </strong>
-                </div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                  {webPushStatus === 'needs_install'
-                    ? 'Toque em Compartilhar → "Adicionar à Tela de Início" no Safari e abra o app instalado.'
-                    : webPushStatus === 'needs_login'
-                      ? 'Entre na sua conta na nuvem acima para ativar.'
-                      : 'Dispara alertas no celular mesmo com o navegador fechado.'}
-                </div>
-              </div>
-              {webPushStatus !== 'active' &&
-                webPushStatus !== 'needs_install' &&
-                webPushStatus !== 'needs_login' &&
-                webPushStatus !== 'unconfigured' && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    style={{ minHeight: 36, fontSize: '0.8rem', padding: '0 12px' }}
-                    disabled={webPushLoading}
-                    onClick={() => void handleActivateWebPush()}
-                  >
-                    <Bell size={14} />
-                    <span>{webPushLoading ? 'Ativando...' : 'Ativar notificações'}</span>
-                  </button>
-                )}
-            </div>
-          )}
-
           {(
             [
               { key: 'lembretes', title: 'Lembretes', desc: 'Listas, tarefas rápidas e alertas' },
@@ -847,11 +797,19 @@ export function SettingsPage() {
             );
           })}
 
-          <form
-            className="form-grid"
-            style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14, marginTop: 4 }}
-            onSubmit={(e) => void handleSaveUserName(e)}
-          >
+        </div>
+      </section>
+
+      {/* PERFIL */}
+      <section className="card" style={{ padding: 20 }}>
+        <h2 style={{ margin: '0 0 4px', fontSize: '0.96rem', fontWeight: 600 }}>Perfil</h2>
+        <p style={{ margin: '0 0 14px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+          Personalize seu nome e como deseja ser saudado na tela inicial
+        </p>
+        <form
+          className="form-grid"
+          onSubmit={(e) => void handleSaveUserName(e)}
+        >
             <label className="field">
               <span className="field-label">Seu nome (opcional)</span>
               <input
@@ -881,7 +839,6 @@ export function SettingsPage() {
               </button>
             </div>
           </form>
-        </div>
       </section>
 
       {/* 1. CONTA NA NUVEM (SUPABASE) */}

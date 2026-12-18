@@ -177,12 +177,37 @@ export function FinancePage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<FinanceExpense | null>(null);
 
-  // Modal Nova Receita (Fixa mensal ou Avulsa/Extra)
+  // Modal Nova Receita (Só neste mês ou Repetir todo mês) + Edição
   const [incomeModalOpen, setIncomeModalOpen] = useState(false);
+  const [editingIncomeId, setEditingIncomeId] = useState<string | null>(null);
+  const [editingFixedField, setEditingFixedField] = useState<'salario' | 'extra' | null>(null);
   const [incomeType, setIncomeType] = useState<'fixa' | 'extra'>('extra');
   const [incomeName, setIncomeName] = useState('');
   const [incomeAmount, setIncomeAmount] = useState('');
+  const [incomeDate, setIncomeDate] = useState('');
+  const [incomeCategory, setIncomeCategory] = useState('Renda extra');
   const [incomeReceived, setIncomeReceived] = useState(true);
+  const [incomeError, setIncomeError] = useState('');
+  const [extratoUndo, setExtratoUndo] = useState<{ message: string; prev: FinanceData } | null>(null);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreMenuOpen(false);
+    };
+    const onDown = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onDown);
+    };
+  }, [moreMenuOpen]);
 
   // Migração direta do Financeiro Antigo dentro da aba Finanças
   const [migrateOpen, setMigrateOpen] = useState(false);
@@ -262,12 +287,28 @@ export function FinancePage() {
     [finance.dailyExpenses, currentMonth]
   );
 
-  const totalGastosMes = useMemo(
+  const totalGastosMes = useMemo(() => {
+    const dailySum = monthDailyExpenses.reduce((acc, d) => acc + (Number(d.valor) || 0), 0);
+    const paidExpensesSum = monthExpenses
+      .filter((e) => e.pago)
+      .reduce((acc, e) => acc + (Number(e.valor) || 0), 0);
+    return Number((dailySum + paidExpensesSum).toFixed(2));
+  }, [monthDailyExpenses, monthExpenses]);
+
+  const totalPendentesUnificado = useMemo(
     () =>
       Number(
-        monthDailyExpenses.reduce((acc, d) => acc + (Number(d.valor) || 0), 0).toFixed(2)
+        monthExpenses
+          .filter((e) => !e.pago)
+          .reduce((acc, e) => acc + (Number(e.valor) || 0), 0)
+          .toFixed(2)
       ),
-    [monthDailyExpenses]
+    [monthExpenses]
+  );
+
+  const compartilhadosCount = useMemo(
+    () => summary.compartilhadoFixos.length + summary.cartaoItems.length,
+    [summary.compartilhadoFixos.length, summary.cartaoItems.length]
   );
 
   const pixSelectedItems = useMemo(
@@ -377,8 +418,8 @@ export function FinancePage() {
     if (prevPaid !== isPaid && valor > 0) {
       showToast(
         isPaid
-          ? `Pago · −${formatCurrency(valor)} do saldo em conta.`
-          : `Desmarcado · +${formatCurrency(valor)} no saldo em conta.`,
+          ? `Marcado como pago (${formatCurrency(valor)}).`
+          : `Desmarcado como pendente (${formatCurrency(valor)}).`,
         'info'
       );
     }
@@ -409,7 +450,7 @@ export function FinancePage() {
     });
     showToast(
       totalDelta !== 0
-        ? `Fatura marcada como paga (−${formatCurrency(Math.abs(totalDelta))} do saldo em conta).`
+        ? `Fatura marcada como paga (${formatCurrency(Math.abs(totalDelta))}).`
         : 'Fatura marcada como paga.',
       'success'
     );
@@ -508,54 +549,91 @@ export function FinancePage() {
     setModalOpen(true);
   };
 
+  const openNewIncomeModal = () => {
+    const today = new Date();
+    const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    setEditingIncomeId(null);
+    setEditingFixedField(null);
+    setIncomeType('extra');
+    setIncomeName('');
+    setIncomeAmount('');
+    setIncomeDate(todayIso.startsWith(currentMonth) ? todayIso : `${currentMonth}-01`);
+    setIncomeCategory('Renda extra');
+    setIncomeReceived(true);
+    setIncomeError('');
+    setIncomeModalOpen(true);
+  };
+
   const handleSaveNewIncome = async (e: React.FormEvent) => {
     e.preventDefault();
+    setIncomeError('');
     const val = parseCurrencyInput(incomeAmount);
-    if (val <= 0) return;
+    if (val <= 0) {
+      setIncomeError('Informe um valor maior que zero.');
+      return;
+    }
     const now = Date.now();
 
     if (incomeType === 'fixa') {
+      const targetField = editingFixedField || 'salario';
       const nextConfig = {
-        defaults: { ...finance.incomeConfig.defaults, salario: val },
+        defaults: { ...finance.incomeConfig.defaults, [targetField]: val },
         overrides: { ...finance.incomeConfig.overrides },
       };
       await persistFinance({ ...finance, incomeConfig: nextConfig, updatedAt: now });
       showToast('Receita mensal fixa atualizada.', 'success');
+    } else if (editingIncomeId) {
+      const nextIncomes = (finance.incomes || []).map((inc) =>
+        inc.id === editingIncomeId
+          ? {
+              ...inc,
+              nome: incomeName.trim() || 'Receita avulsa',
+              categoria: (incomeCategory || 'Renda extra') as typeof inc.categoria,
+              valor: val,
+              data: incomeDate || inc.data,
+              mes: (incomeDate || '').slice(0, 7) || currentMonth,
+              status: (incomeReceived ? 'recebido' : 'previsto') as 'recebido' | 'previsto',
+              somadoEmConta: incomeReceived,
+              updatedAt: now,
+            }
+          : inc
+      );
+      await persistFinance({ ...finance, updatedAt: now, incomes: nextIncomes });
+      showToast('Receita atualizada.', 'success');
     } else {
       const today = new Date();
       const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      const chosenDate = incomeDate || (todayIso.startsWith(currentMonth) ? todayIso : `${currentMonth}-01`);
       const entry = {
         id: `inc_${now}`,
         nome: incomeName.trim() || 'Receita avulsa',
-        categoria: 'Renda extra' as const,
+        categoria: (incomeCategory || 'Renda extra') as 'Renda extra',
         valor: val,
-        data: todayIso.startsWith(currentMonth) ? todayIso : `${currentMonth}-01`,
-        mes: currentMonth,
+        data: chosenDate,
+        mes: chosenDate.slice(0, 7) || currentMonth,
         status: (incomeReceived ? 'recebido' : 'previsto') as 'recebido' | 'previsto',
         somadoEmConta: incomeReceived,
         createdAt: now,
         updatedAt: now,
       };
-      const nextSaldo = incomeReceived
-        ? Number((saldoEmConta + val).toFixed(2))
-        : saldoEmConta;
       await persistFinance({
         ...finance,
-        saldoEmConta: nextSaldo,
-        saldoUpdatedAt: incomeReceived ? now : finance.saldoUpdatedAt,
         updatedAt: now,
         incomes: [entry, ...(finance.incomes || [])],
       });
       showToast(
         incomeReceived
-          ? `Receita recebida (+${formatCurrency(val)} em conta).`
+          ? `Receita registrada (+${formatCurrency(val)}).`
           : 'Receita prevista adicionada.',
         'success'
       );
     }
 
+    setEditingIncomeId(null);
+    setEditingFixedField(null);
     setIncomeName('');
     setIncomeAmount('');
+    setIncomeError('');
     setIncomeModalOpen(false);
   };
 
@@ -689,11 +767,12 @@ export function FinancePage() {
             onClick={handleTogglePixMode}
             title="Soma Pix"
             aria-label="Soma Pix"
+            aria-pressed={pixMode}
           >
             <Calculator size={16} />
           </button>
 
-          <div style={{ position: 'relative' }}>
+          <div ref={moreMenuRef} style={{ position: 'relative' }}>
             <button
               type="button"
               className="icon-btn"
@@ -732,7 +811,7 @@ export function FinancePage() {
             { id: 'resumo', label: 'Resumo' },
             { id: 'extrato', label: 'Extrato' },
             { id: 'contas', label: `Minhas Contas (${summary.igorTotalCount})` },
-            { id: 'compartilhados', label: 'Cartão & Compartilhados' },
+            { id: 'compartilhados', label: `Cartão & Compartilhados (${compartilhadosCount})` },
           ] as const
         ).map((tab) => (
           <button
@@ -754,19 +833,13 @@ export function FinancePage() {
           finance={finance}
           currentMonth={currentMonth}
           receitasPrevistas={summary.totalEntradas}
-          despesasPendentes={summary.totalIgorPendente}
+          despesasPendentes={totalPendentesUnificado}
           gastosMesTotal={totalGastosMes}
           onNewExpense={() => {
             setEditingExpense(null);
             setModalOpen(true);
           }}
-          onNewIncome={() => {
-            setIncomeType('extra');
-            setIncomeName('');
-            setIncomeAmount('');
-            setIncomeReceived(true);
-            setIncomeModalOpen(true);
-          }}
+          onNewIncome={openNewIncomeModal}
           onCommit={async (next, msg) => {
             await persistFinance(next);
             if (msg) showToast(msg, 'success');
@@ -776,49 +849,99 @@ export function FinancePage() {
 
       {/* ==================== ABA 2: EXTRATO ==================== */}
       {activeTab === 'extrato' && (
-        <FinanceExtratoTab
-          finance={finance}
-          currentMonth={currentMonth}
-          incomeInfo={incomeInfo}
-          monthIncomes={monthIncomes}
-          monthExpenses={monthExpenses}
-          onDeleteIncomeEntry={(id) => {
-            const target = (finance.incomes || []).find((i) => i.id === id);
-            const nextIncomes = (finance.incomes || []).filter((i) => i.id !== id);
-            const delta =
-              target && target.somadoEmConta !== false && target.status !== 'previsto'
-                ? -(Number(target.valor) || 0)
-                : 0;
-            const now = Date.now();
-            void persistFinance({
-              ...finance,
-              saldoEmConta: Number((saldoEmConta + delta).toFixed(2)),
-              saldoUpdatedAt: delta !== 0 ? now : finance.saldoUpdatedAt,
-              updatedAt: now,
-              incomes: nextIncomes,
-            });
-            showToast('Receita apagada.', 'info');
-          }}
-          onDeleteFixedIncome={(field) => {
-            void handleUpdateIncome(field, 0, 'default');
-          }}
-          onDeleteDailyExpense={(id) => {
-            const target = (finance.dailyExpenses || []).find((d) => d.id === id);
-            const nextDaily = (finance.dailyExpenses || []).filter((d) => d.id !== id);
-            const delta = target ? Number(target.valor) || 0 : 0;
-            const now = Date.now();
-            void persistFinance({
-              ...finance,
-              saldoEmConta: Number((saldoEmConta + delta).toFixed(2)),
-              saldoUpdatedAt: delta !== 0 ? now : finance.saldoUpdatedAt,
-              updatedAt: now,
-              dailyExpenses: nextDaily,
-            });
-            showToast('Gasto apagado.', 'info');
-          }}
-          onEditExpense={handleOpenEdit}
-          onDeleteExpense={(id) => void handleDeleteExpense(id, 'all')}
-        />
+        <>
+          {extratoUndo && (
+            <div
+              className="card"
+              style={{
+                padding: '10px 14px',
+                marginBottom: 12,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+              }}
+            >
+              <span style={{ fontSize: '0.82rem' }}>{extratoUndo.message}</span>
+              <div style={{ display: 'inline-flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ minHeight: 28, padding: '0 10px', fontSize: '0.74rem' }}
+                  onClick={() => {
+                    const prev = extratoUndo.prev;
+                    setExtratoUndo(null);
+                    void persistFinance(prev);
+                    showToast('Exclusão desfeita.', 'success');
+                  }}
+                >
+                  Desfazer
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 26, height: 26 }}
+                  onClick={() => setExtratoUndo(null)}
+                  aria-label="Fechar aviso"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+          )}
+          <FinanceExtratoTab
+            finance={finance}
+            currentMonth={currentMonth}
+            incomeInfo={incomeInfo}
+            monthIncomes={monthIncomes}
+            monthExpenses={monthExpenses}
+            onEditIncomeEntry={(entry) => {
+              setEditingIncomeId(entry.id);
+              setEditingFixedField(null);
+              setIncomeType('extra');
+              setIncomeName(entry.nome);
+              setIncomeAmount(String(entry.valor).replace('.', ','));
+              setIncomeDate(entry.data || `${currentMonth}-01`);
+              setIncomeCategory(entry.categoria || 'Renda extra');
+              setIncomeReceived(entry.status !== 'previsto');
+              setIncomeError('');
+              setIncomeModalOpen(true);
+            }}
+            onEditFixedIncome={(field, currentAmount) => {
+              setEditingIncomeId(null);
+              setEditingFixedField(field);
+              setIncomeType('fixa');
+              setIncomeName('');
+              setIncomeAmount(String(currentAmount).replace('.', ','));
+              setIncomeError('');
+              setIncomeModalOpen(true);
+            }}
+            onDeleteIncomeEntry={(id) => {
+              const prev = structuredClone(finance);
+              const nextIncomes = (finance.incomes || []).filter((i) => i.id !== id);
+              void persistFinance({ ...finance, updatedAt: Date.now(), incomes: nextIncomes });
+              setExtratoUndo({ message: 'Receita apagada.', prev });
+            }}
+            onDeleteFixedIncome={(field) => {
+              const prev = structuredClone(finance);
+              void handleUpdateIncome(field, 0, 'default');
+              setExtratoUndo({ message: 'Receita mensal fixa removida.', prev });
+            }}
+            onDeleteDailyExpense={(id) => {
+              const prev = structuredClone(finance);
+              const nextDaily = (finance.dailyExpenses || []).filter((d) => d.id !== id);
+              void persistFinance({ ...finance, updatedAt: Date.now(), dailyExpenses: nextDaily });
+              setExtratoUndo({ message: 'Gasto apagado.', prev });
+            }}
+            onEditExpense={handleOpenEdit}
+            onDeleteExpense={(id) => {
+              const prev = structuredClone(finance);
+              void handleDeleteExpense(id, 'all');
+              setExtratoUndo({ message: 'Despesa apagada.', prev });
+            }}
+          />
+        </>
       )}
 
       {/* ==================== PAINEL RECOLHÍVEL DE RESUMO NO TOPO DE MINHAS CONTAS ==================== */}
@@ -842,7 +965,7 @@ export function FinancePage() {
             <div>
               <span className="fin-eyebrow">Resumo do mês</span>
               <span className="fin-num" style={{ marginLeft: 10, fontSize: '0.84rem', fontWeight: 600 }}>
-                Receita {formatCurrency(summary.totalEntradas)} · Em conta {formatCurrency(saldoEmConta)} · Falta pagar {formatCurrency(summary.totalIgorPendente)}
+                Receita {formatCurrency(summary.totalEntradas)} · Pago {formatCurrency(totalGastosMes)} · Falta pagar {formatCurrency(totalPendentesUnificado)}
               </span>
             </div>
             <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
@@ -1031,82 +1154,6 @@ export function FinancePage() {
                 </div>
               </section>
             )}
-          </div>
-
-          {/* Coluna Direita (Desktop): Lista Completa de Minhas Contas */}
-          <div className="fin-desktop-bills-col">
-            <section className="card" style={{ overflow: 'hidden' }}>
-              <div className="fin-list-header">
-                <div>
-                  <div className="fin-eyebrow">Minhas contas</div>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                    {summary.igorPaidCount} de {summary.igorTotalCount} pagas neste ciclo
-                  </div>
-                </div>
-
-                <div className="fin-segment" style={{ width: 'auto' }}>
-                  {(
-                    [
-                      { id: 'todas', label: `Todas (${summary.igorTotalCount})` },
-                      { id: 'pendentes', label: `Pendentes (${pendingCount})` },
-                      { id: 'pagas', label: `Pagas (${summary.igorPaidCount})` },
-                    ] as const
-                  ).map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      className={`fin-segment-btn ${billFilter === f.id ? 'active' : ''}`}
-                      style={{ padding: '5px 10px' }}
-                      onClick={() => setBillFilter(f.id)}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {filteredIgorBills.length === 0 ? (
-                <div className="fin-empty-state">
-                  {billFilter === 'pendentes' && summary.igorTotalCount > 0 ? (
-                    <>
-                      <CheckCircle2 size={22} color="var(--accent-bronze)" />
-                      <p style={{ margin: '8px 0 0', fontWeight: 500 }}>Tudo pago neste ciclo</p>
-                    </>
-                  ) : (
-                    <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.84rem' }}>
-                      Nenhuma conta cadastrada neste filtro.
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <div className="fin-items-list">
-                  {filteredIgorBills.map((item) => (
-                    <FinanceExpenseItem
-                      key={item.id}
-                      item={item}
-                      onTogglePaid={(id, paid) => void handleTogglePaid(id, paid)}
-                      onEdit={handleOpenEdit}
-                      pixMode={pixMode}
-                      pixSelected={pixSelectedIds.has(item.id)}
-                      onTogglePixSelect={handleTogglePixSelect}
-                    />
-                  ))}
-                </div>
-              )}
-
-              <div className="fin-list-footer">
-                <span className="fin-num" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                  {filteredIgorBills.length}{' '}
-                  {filteredIgorBills.length === 1 ? 'lançamento' : 'lançamentos'}
-                </span>
-                <div style={{ display: 'inline-flex', alignItems: 'baseline', gap: 8 }}>
-                  <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>Total</span>
-                  <strong className="fin-num" style={{ fontSize: '0.9rem' }}>
-                    {formatCurrency(filteredSubtotal)}
-                  </strong>
-                </div>
-              </div>
-            </section>
           </div>
         </div>
           )}
@@ -1383,9 +1430,9 @@ export function FinancePage() {
       <Dialog
         open={incomeModalOpen}
         onClose={() => setIncomeModalOpen(false)}
-        title="Nova Receita"
+        title={editingIncomeId || editingFixedField ? 'Editar Receita' : 'Nova Receita'}
       >
-        <form className="form-grid" onSubmit={(e) => void handleSaveNewIncome(e)}>
+        <form className="form-grid" onSubmit={(e) => void handleSaveNewIncome(e)} noValidate>
           <div className="field">
             <span className="field-label">Frequência</span>
             <div className="fin-segment">
@@ -1412,16 +1459,44 @@ export function FinancePage() {
           </div>
 
           {incomeType === 'extra' && (
-            <label className="field">
-              <span className="field-label">Descrição</span>
-              <input
-                type="text"
-                className="input"
-                value={incomeName}
-                onChange={(e) => setIncomeName(e.target.value)}
-                placeholder="Ex.: Freelance, Reembolso, Comissão..."
-              />
-            </label>
+            <>
+              <label className="field">
+                <span className="field-label">Descrição</span>
+                <input
+                  type="text"
+                  className="input"
+                  value={incomeName}
+                  onChange={(e) => setIncomeName(e.target.value)}
+                  placeholder="Ex.: Freelance, Reembolso, Comissão..."
+                />
+              </label>
+
+              <div className="form-row-2">
+                <label className="field">
+                  <span className="field-label">Data</span>
+                  <input
+                    type="date"
+                    className="input"
+                    value={incomeDate}
+                    onChange={(e) => setIncomeDate(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span className="field-label">Categoria</span>
+                  <select
+                    className="input"
+                    value={incomeCategory}
+                    onChange={(e) => setIncomeCategory(e.target.value)}
+                  >
+                    <option value="Salário">Salário</option>
+                    <option value="Renda extra">Renda extra</option>
+                    <option value="Benefícios / Vale">Benefícios / Vale</option>
+                    <option value="Reembolso">Reembolso</option>
+                    <option value="Outros">Outros</option>
+                  </select>
+                </label>
+              </div>
+            </>
           )}
 
           <label className="field">
@@ -1432,9 +1507,11 @@ export function FinancePage() {
               className="input fin-num"
               autoFocus
               value={incomeAmount}
-              onChange={(e) => setIncomeAmount(e.target.value)}
+              onChange={(e) => {
+                setIncomeAmount(e.target.value);
+                if (incomeError) setIncomeError('');
+              }}
               placeholder="0,00"
-              required
             />
           </label>
 
@@ -1445,16 +1522,18 @@ export function FinancePage() {
                 checked={incomeReceived}
                 onChange={(e) => setIncomeReceived(e.target.checked)}
               />
-              <span>Já caiu na conta (somar em &ldquo;Em conta&rdquo;)</span>
+              <span>Já recebido</span>
             </label>
           )}
+
+          {incomeError && <div className="form-error">{incomeError}</div>}
 
           <div className="form-actions" style={{ justifyContent: 'flex-end' }}>
             <button type="button" className="btn btn-secondary" onClick={() => setIncomeModalOpen(false)}>
               Cancelar
             </button>
             <button type="submit" className="btn btn-primary">
-              Salvar receita
+              {editingIncomeId || editingFixedField ? 'Salvar alterações' : 'Salvar receita'}
             </button>
           </div>
         </form>

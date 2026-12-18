@@ -234,8 +234,7 @@ export function getDb(): Promise<IDBPDatabase<MeridianDBSchema>> {
 }
 
 /**
- * Inicializa metadados estruturais e migra de forma não-destrutiva nomes/links oficiais
- * (corrige grafia SISJUSC -> CEJUSC Empresarial e preenche AVA CEAP se ainda vazio).
+ * Inicializa metadados estruturais de forma não-destrutiva.
  */
 export async function ensureInitialStores(): Promise<void> {
   const db = await getDb();

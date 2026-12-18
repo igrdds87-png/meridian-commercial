@@ -642,6 +642,7 @@ export function AgendaPage() {
           <option value="agenda">Compromissos</option>
           <option value="financas">Finanças</option>
           <option value="faculdade">Faculdade</option>
+          <option value="viagem">Viagem</option>
           <option value="lembretes">Lembretes</option>
         </select>
       </div>

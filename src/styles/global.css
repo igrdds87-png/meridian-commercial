@@ -546,3 +546,14 @@ h2,
   border-bottom-color: var(--text-primary) !important;
   font-weight: 600 !important;
 }
+
+input[type='checkbox'] {
+  accent-color: var(--accent-bronze);
+}
+
+.header-popover,
+.dropdown-menu,
+.quick-add-menu {
+  background-color: var(--bg-surface) !important;
+  backdrop-filter: none !important;
+}
