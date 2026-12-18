@@ -21,13 +21,16 @@ function AppRoutes() {
   const faculdadeEnabled = Boolean(mods?.faculdade);
   const viagemEnabled = Boolean(mods?.viagem);
 
-  const hasLegacyData =
+  const hasExistingData =
     data.reminders.length > 0 ||
     data.calendarEvents.length > 0 ||
-    data.finance.expenses.length > 0;
+    data.finance.expenses.length > 0 ||
+    (data.finance.incomes?.length || 0) > 0 ||
+    (data.finance.dailyExpenses?.length || 0) > 0 ||
+    (data.trips?.length || 0) > 0;
   const onboardingCompleted =
     data.userPreferences.onboardingCompleted === true ||
-    (data.userPreferences.onboardingCompleted === undefined && hasLegacyData && cloudMeta.connected);
+    (cloudMeta.connected && hasExistingData);
 
   return (
     <>

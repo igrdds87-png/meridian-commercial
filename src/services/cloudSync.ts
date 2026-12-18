@@ -92,7 +92,7 @@ function saveCloudSyncMeta(meta: CloudSyncMeta): void {
 export async function disconnectCloudSync(): Promise<void> {
   try {
     if (supabase) {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: 'local' });
     }
   } catch {
     // ignore
@@ -563,10 +563,21 @@ export async function syncWithCloudNow(): Promise<{
     let pushedRemotely = false;
 
     if (remoteHas && !localHas) {
-      await applyImportedBackup(remotePayload, 'replace', { downloadSafetyBackup: false });
+      const restored: MeridianBackupPayload = {
+        ...remotePayload,
+        data: {
+          ...remotePayload.data,
+          userPreferences: {
+            ...remotePayload.data.userPreferences,
+            onboardingCompleted: true,
+          },
+        },
+      };
+      await applyImportedBackup(restored, 'replace', { downloadSafetyBackup: false });
       updatedLocally = true;
     } else if (remoteHas && localHas) {
       const merged = mergeMeridianPayloads(localPayload, remotePayload);
+      merged.data.userPreferences.onboardingCompleted = true;
       await applyImportedBackup(merged, 'replace', { downloadSafetyBackup: false });
       updatedLocally = true;
       const { error: upsertErr } = await client.from(STATE_TABLE).upsert(
