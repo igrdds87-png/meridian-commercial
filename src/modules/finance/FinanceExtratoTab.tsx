@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Wallet } from 'lucide-react';
+import { Pencil, Trash2, Wallet } from 'lucide-react';
 import type { FinanceData, FinanceIncomeEntry } from '../../database/types';
 import {
   formatCurrency,
@@ -38,6 +38,12 @@ function formatDayHeaderBr(isoDate: string): string {
 
 type ExtratoFilter = 'todos' | 'entradas' | 'saidas';
 
+type ExtratoSource =
+  | { type: 'fixed_income'; field: 'salario' | 'extra' }
+  | { type: 'income_entry'; id: string }
+  | { type: 'daily_expense'; id: string }
+  | { type: 'expense'; expense: ProjectedFinanceExpense };
+
 interface ExtratoRow {
   id: string;
   kind: 'entrada' | 'saida';
@@ -46,6 +52,7 @@ interface ExtratoRow {
   category: string;
   amount: number;
   meta?: string;
+  source: ExtratoSource;
 }
 
 interface FinanceExtratoTabProps {
@@ -54,6 +61,11 @@ interface FinanceExtratoTabProps {
   incomeInfo: MonthIncomeInfo;
   monthIncomes: FinanceIncomeEntry[];
   monthExpenses: ProjectedFinanceExpense[];
+  onDeleteIncomeEntry?: (id: string) => void;
+  onDeleteFixedIncome?: (field: 'salario' | 'extra') => void;
+  onDeleteDailyExpense?: (id: string) => void;
+  onEditExpense?: (expense: ProjectedFinanceExpense) => void;
+  onDeleteExpense?: (id: string) => void;
 }
 
 export function FinanceExtratoTab({
@@ -62,6 +74,11 @@ export function FinanceExtratoTab({
   incomeInfo,
   monthIncomes,
   monthExpenses,
+  onDeleteIncomeEntry,
+  onDeleteFixedIncome,
+  onDeleteDailyExpense,
+  onEditExpense,
+  onDeleteExpense,
 }: FinanceExtratoTabProps) {
   const [filter, setFilter] = useState<ExtratoFilter>('todos');
 
@@ -76,7 +93,8 @@ export function FinanceExtratoTab({
         title: 'Receita mensal (fixa)',
         category: 'Salário',
         amount: incomeInfo.salario,
-        meta: 'Fixa mensal',
+        meta: 'Repete todo mês',
+        source: { type: 'fixed_income', field: 'salario' },
       });
     }
 
@@ -88,7 +106,8 @@ export function FinanceExtratoTab({
         title: 'Renda extra padrão',
         category: 'Renda extra',
         amount: incomeInfo.extra,
-        meta: 'Mensal',
+        meta: 'Repete todo mês',
+        source: { type: 'fixed_income', field: 'extra' },
       });
     }
 
@@ -102,6 +121,7 @@ export function FinanceExtratoTab({
         category: inc.categoria || 'Receita',
         amount: Number(inc.valor) || 0,
         meta: status === 'recebido' ? 'Recebido' : 'Previsto',
+        source: { type: 'income_entry', id: inc.id },
       });
     }
 
@@ -117,6 +137,7 @@ export function FinanceExtratoTab({
         category: d.categoria || 'Gasto avulso',
         amount: Number(d.valor) || 0,
         meta: d.observacao || 'Conta / Pix',
+        source: { type: 'daily_expense', id: d.id },
       });
     }
 
@@ -130,6 +151,7 @@ export function FinanceExtratoTab({
         category: exp.categoria || 'Conta',
         amount: Number(exp.valor) || 0,
         meta: `${exp.tipo === 'cartao' ? 'Cartão' : 'Conta fixa'} · ${exp.pago ? 'Pago' : 'Pendente'}`,
+        source: { type: 'expense', expense: exp },
       });
     }
 
@@ -264,16 +286,53 @@ export function FinanceExtratoTab({
                           {row.meta ? ` · ${row.meta}` : ''}
                         </div>
                       </div>
-                      <strong
-                        className="fin-num"
-                        style={{
-                          fontSize: '0.94rem',
-                          color: row.kind === 'entrada' ? 'var(--status-success)' : 'var(--text-primary)',
-                        }}
-                      >
-                        {row.kind === 'entrada' ? '+' : '−'}
-                        {formatCurrency(row.amount)}
-                      </strong>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <strong
+                          className="fin-num"
+                          style={{
+                            fontSize: '0.94rem',
+                            color: row.kind === 'entrada' ? 'var(--status-success)' : 'var(--text-primary)',
+                            marginRight: 4,
+                          }}
+                        >
+                          {row.kind === 'entrada' ? '+' : '−'}
+                          {formatCurrency(row.amount)}
+                        </strong>
+
+                        {row.source.type === 'expense' && onEditExpense && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ width: 28, height: 28 }}
+                            onClick={() => onEditExpense(row.source.type === 'expense' ? row.source.expense : (undefined as never))}
+                            aria-label={`Editar ${row.title}`}
+                            title="Editar"
+                          >
+                            <Pencil size={13} />
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 28, height: 28 }}
+                          onClick={() => {
+                            if (row.source.type === 'income_entry') {
+                              onDeleteIncomeEntry?.(row.source.id);
+                            } else if (row.source.type === 'fixed_income') {
+                              onDeleteFixedIncome?.(row.source.field);
+                            } else if (row.source.type === 'daily_expense') {
+                              onDeleteDailyExpense?.(row.source.id);
+                            } else if (row.source.type === 'expense') {
+                              onDeleteExpense?.(row.source.expense.id);
+                            }
+                          }}
+                          aria-label={`Apagar ${row.title}`}
+                          title="Apagar"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

@@ -306,10 +306,6 @@ export function FinanceSaldoTab({
 
         <div className="fin-divider-list">
           <div className="fin-static-row">
-            <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Contas pendentes</span>
-            <strong className="fin-num">−{formatCurrency(despesasPendentes)}</strong>
-          </div>
-          <div className="fin-static-row">
             <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Receitas previstas</span>
             <strong className="fin-num" style={{ color: 'var(--status-success)' }}>
               +{formatCurrency(receitasPrevistas)}
@@ -317,7 +313,11 @@ export function FinanceSaldoTab({
           </div>
           <div className="fin-static-row">
             <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Dinheiro gasto no mês</span>
-            <strong className="fin-num">{formatCurrency(gastosMesTotal)}</strong>
+            <strong className="fin-num">−{formatCurrency(gastosMesTotal)}</strong>
+          </div>
+          <div className="fin-static-row">
+            <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Contas pendentes</span>
+            <strong className="fin-num">−{formatCurrency(despesasPendentes)}</strong>
           </div>
           <div className="fin-static-row">
             <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Projeção final</span>

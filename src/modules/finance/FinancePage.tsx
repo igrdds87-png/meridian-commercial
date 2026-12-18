@@ -270,17 +270,6 @@ export function FinancePage() {
     [monthDailyExpenses]
   );
 
-  const receitasPrevistasMes = useMemo(
-    () =>
-      Number(
-        monthIncomes
-          .filter((i) => (i.status ? i.status === 'previsto' : i.somadoEmConta === false))
-          .reduce((acc, i) => acc + (Number(i.valor) || 0), 0)
-          .toFixed(2)
-      ),
-    [monthIncomes]
-  );
-
   const pixSelectedItems = useMemo(
     () => monthExpenses.filter((item) => pixSelectedIds.has(item.id)),
     [monthExpenses, pixSelectedIds]
@@ -764,7 +753,7 @@ export function FinancePage() {
         <FinanceSaldoTab
           finance={finance}
           currentMonth={currentMonth}
-          receitasPrevistas={receitasPrevistasMes}
+          receitasPrevistas={summary.totalEntradas}
           despesasPendentes={summary.totalIgorPendente}
           gastosMesTotal={totalGastosMes}
           onNewExpense={() => {
@@ -793,6 +782,42 @@ export function FinancePage() {
           incomeInfo={incomeInfo}
           monthIncomes={monthIncomes}
           monthExpenses={monthExpenses}
+          onDeleteIncomeEntry={(id) => {
+            const target = (finance.incomes || []).find((i) => i.id === id);
+            const nextIncomes = (finance.incomes || []).filter((i) => i.id !== id);
+            const delta =
+              target && target.somadoEmConta !== false && target.status !== 'previsto'
+                ? -(Number(target.valor) || 0)
+                : 0;
+            const now = Date.now();
+            void persistFinance({
+              ...finance,
+              saldoEmConta: Number((saldoEmConta + delta).toFixed(2)),
+              saldoUpdatedAt: delta !== 0 ? now : finance.saldoUpdatedAt,
+              updatedAt: now,
+              incomes: nextIncomes,
+            });
+            showToast('Receita apagada.', 'info');
+          }}
+          onDeleteFixedIncome={(field) => {
+            void handleUpdateIncome(field, 0, 'default');
+          }}
+          onDeleteDailyExpense={(id) => {
+            const target = (finance.dailyExpenses || []).find((d) => d.id === id);
+            const nextDaily = (finance.dailyExpenses || []).filter((d) => d.id !== id);
+            const delta = target ? Number(target.valor) || 0 : 0;
+            const now = Date.now();
+            void persistFinance({
+              ...finance,
+              saldoEmConta: Number((saldoEmConta + delta).toFixed(2)),
+              saldoUpdatedAt: delta !== 0 ? now : finance.saldoUpdatedAt,
+              updatedAt: now,
+              dailyExpenses: nextDaily,
+            });
+            showToast('Gasto apagado.', 'info');
+          }}
+          onEditExpense={handleOpenEdit}
+          onDeleteExpense={(id) => void handleDeleteExpense(id, 'all')}
         />
       )}
 
@@ -1362,23 +1387,28 @@ export function FinancePage() {
       >
         <form className="form-grid" onSubmit={(e) => void handleSaveNewIncome(e)}>
           <div className="field">
-            <span className="field-label">Tipo de receita</span>
+            <span className="field-label">Frequência</span>
             <div className="fin-segment">
-              <button
-                type="button"
-                className={`fin-segment-btn ${incomeType === 'fixa' ? 'active' : ''}`}
-                onClick={() => setIncomeType('fixa')}
-              >
-                Receita mensal (fixa)
-              </button>
               <button
                 type="button"
                 className={`fin-segment-btn ${incomeType === 'extra' ? 'active' : ''}`}
                 onClick={() => setIncomeType('extra')}
               >
-                Receita avulsa (extra)
+                Só neste mês
+              </button>
+              <button
+                type="button"
+                className={`fin-segment-btn ${incomeType === 'fixa' ? 'active' : ''}`}
+                onClick={() => setIncomeType('fixa')}
+              >
+                Repetir todo mês
               </button>
             </div>
+            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 4 }}>
+              {incomeType === 'extra'
+                ? 'Conta apenas neste mês e zera automaticamente nos próximos.'
+                : 'Repete automaticamente como receita fixa em todos os meses.'}
+            </span>
           </div>
 
           {incomeType === 'extra' && (
