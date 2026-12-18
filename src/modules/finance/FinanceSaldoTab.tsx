@@ -67,9 +67,11 @@ export function FinanceSaldoTab({
     () => Number(pendingReceivables.reduce((acc, r) => acc + r.valorRestante, 0).toFixed(2)),
     [pendingReceivables]
   );
-  const projecaoSobraMes = Number((saldoEmConta + receitasPrevistas - despesasPendentes).toFixed(2));
+  const projecaoSobraMes = Number(
+    (receitasPrevistas - gastosMesTotal - despesasPendentes).toFixed(2)
+  );
   const totalProjetadoComDividas = Number(
-    (saldoEmConta + receitasPrevistas + totalAReceber - despesasPendentes).toFixed(2)
+    (projecaoSobraMes + totalAReceber).toFixed(2)
   );
 
   const openNewReceivable = () => {
