@@ -586,7 +586,13 @@ export async function deleteAppLink(id: string): Promise<void> {
 
 export async function saveUserPreferences(prefs: UserPreferences): Promise<void> {
   const db = await getDb();
-  await db.put('userPreferences', { key: 'preferences', value: prefs });
+  await db.put('userPreferences', {
+    key: 'preferences',
+    value: {
+      ...prefs,
+      updatedAt: Date.now(),
+    },
+  });
 }
 
 export async function saveNotificationSettings(settings: NotificationSettings): Promise<void> {

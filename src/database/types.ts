@@ -208,6 +208,7 @@ export interface UserPreferences {
   geminiApiKey?: string;
   ttsExtraApiKey?: string;
   ttsAzureRegion?: string;
+  updatedAt?: number;
 }
 
 export interface NotificationSettings {

@@ -115,14 +115,26 @@ export function hasMeaningfulData(payload: MeridianBackupPayload | null | undefi
       Object.keys(fin.statuses).length > 0 ||
       (Number(fin.saldoEmConta) || 0) !== 0 ||
       (fin.receivables?.length || 0) > 0 ||
-      (fin.incomes?.length || 0) > 0);
+      (fin.incomes?.length || 0) > 0 ||
+      (fin.dailyExpenses?.length || 0) > 0);
+  const prefs = payload.data.userPreferences;
+  const hasPrefs = Boolean(
+    prefs &&
+      (Boolean(prefs.userName && prefs.userName.trim()) ||
+        Boolean(prefs.onboardingCompleted) ||
+        Boolean(prefs.enabledModules?.faculdade) ||
+        Boolean(prefs.enabledModules?.viagem) ||
+        (prefs.updatedAt || 0) > 0)
+  );
   return (
     hasFinance ||
+    hasPrefs ||
     payload.data.reminders.length > 0 ||
     payload.data.reminderLists.length > 0 ||
     payload.data.academicSubjects.length > 0 ||
     payload.data.academicActivities.length > 0 ||
-    payload.data.calendarEvents.length > 0
+    payload.data.calendarEvents.length > 0 ||
+    (payload.data.trips?.length || 0) > 0
   );
 }
 
@@ -262,6 +274,19 @@ export function mergeMeridianPayloads(
     mergedPdf = newerExportTs > (olderPdf.uploadedAt || 0) ? null : olderPdf;
   }
 
+  const localPrefsTs = Number(local.data.userPreferences?.updatedAt) || 0;
+  const remotePrefsTs = Number(remote.data.userPreferences?.updatedAt) || 0;
+  const prefsNewer =
+    localPrefsTs !== remotePrefsTs
+      ? localPrefsTs > remotePrefsTs
+        ? local.data.userPreferences
+        : remote.data.userPreferences
+      : newer.data.userPreferences;
+  const prefsOlder =
+    prefsNewer === local.data.userPreferences
+      ? remote.data.userPreferences
+      : local.data.userPreferences;
+
   return {
     app: 'MERIDIAN_COMMAND_CENTER',
     version: 1,
@@ -277,8 +302,9 @@ export function mergeMeridianPayloads(
         order: idx,
       })),
       userPreferences: {
-        ...older.data.userPreferences,
-        ...newer.data.userPreferences,
+        ...prefsOlder,
+        ...prefsNewer,
+        updatedAt: Math.max(localPrefsTs, remotePrefsTs) || undefined,
       },
       notificationSettings: {
         ...older.data.notificationSettings,

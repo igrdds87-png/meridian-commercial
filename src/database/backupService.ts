@@ -348,6 +348,8 @@ function sanitizePreferences(raw: unknown): UserPreferences {
     ttsExtraApiKey: ttsExtraKeyRaw,
     ttsAzureRegion: ttsAzureRegionRaw || 'brazilsouth',
     pinConfig: { ...DEFAULT_USER_PREFERENCES.pinConfig },
+    updatedAt:
+      typeof p.updatedAt === 'number' && Number.isFinite(p.updatedAt) ? p.updatedAt : undefined,
   };
 }
 
