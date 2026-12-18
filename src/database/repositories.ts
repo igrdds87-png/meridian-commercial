@@ -201,6 +201,54 @@ export async function loadAllData(options?: {
 
   const mergedFinance = normalizeFinance(financeRow?.value);
 
+  // Sanitiza viagens já salvas que tenham dias com IDs duplicados ou atividades clonadas entre Dia 1 e Dia 2
+  const sanitizedTrips: Trip[] = [];
+  const tripsToPersist: Trip[] = [];
+  for (const trip of trips || []) {
+    const usedDayIds = new Set<string>();
+    const seenActIds = new Set<string>();
+    let changed = false;
+
+    const cleanDays = (trip.days || []).map((day, idx) => {
+      let nextId = day.id;
+      if (!nextId || usedDayIds.has(nextId)) {
+        nextId = `day-${day.date || idx + 1}-${idx + 1}`;
+        changed = true;
+      }
+      usedDayIds.add(nextId);
+
+      const cleanActs = (day.activities || []).filter((act) => {
+        if (!act?.id) return true;
+        if (seenActIds.has(act.id)) {
+          changed = true;
+          return false;
+        }
+        seenActIds.add(act.id);
+        return true;
+      });
+
+      return changed
+        ? { ...day, id: nextId, dayNumber: idx + 1, activities: cleanActs }
+        : day;
+    });
+
+    if (changed) {
+      const updatedTrip: Trip = { ...trip, days: cleanDays, updatedAt: now };
+      sanitizedTrips.push(updatedTrip);
+      tripsToPersist.push(updatedTrip);
+    } else {
+      sanitizedTrips.push(trip);
+    }
+  }
+
+  if (!options?.readOnly && tripsToPersist.length > 0) {
+    const tripTx = db.transaction('viagens', 'readwrite');
+    for (const t of tripsToPersist) {
+      await tripTx.store.put(t);
+    }
+    await tripTx.done;
+  }
+
   return {
     reminders,
     reminderLists,
@@ -212,7 +260,7 @@ export async function loadAllData(options?: {
     userPreferences: mergedPrefs,
     notificationSettings: mergedNotif,
     finance: mergedFinance || DEFAULT_FINANCE_DATA,
-    trips: (trips || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
+    trips: sanitizedTrips.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
   };
 }
 

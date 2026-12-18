@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { context as assistantContext } from '../../services/engine/naturalShared';
 import {
   ArrowDownRight,
@@ -1200,12 +1201,6 @@ export function FinancePage() {
                 <strong className="fin-num">{formatCurrency(summary.totalEntradas)}</strong>
               </div>
               <div className="fin-static-row">
-                <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Dinheiro em conta</span>
-                <strong className="fin-num" style={{ color: 'var(--accent-bronze-active)' }}>
-                  {formatCurrency(saldoEmConta)}
-                </strong>
-              </div>
-              <div className="fin-static-row">
                 <span className="fin-legend-label">
                   <span className="fin-dot paid" />
                   <span>Já pago</span>
@@ -1392,25 +1387,28 @@ export function FinancePage() {
         </div>
       )}
 
-      {/* HUD Flutuante da Calculadora Soma Pix */}
-      {pixMode && (
-        <FinancePixHud
-          selectedItems={pixSelectedItems}
-          manualDelta={pixManualDelta}
-          onAdjustManual={(delta) =>
-            setPixManualDelta((prev) => Math.round((prev + delta) * 100) / 100)
-          }
-          onClearAll={() => {
-            setPixSelectedIds(new Set());
-            setPixManualDelta(0);
-          }}
-          onClose={() => {
-            setPixMode(false);
-            setPixSelectedIds(new Set());
-            setPixManualDelta(0);
-          }}
-        />
-      )}
+      {/* HUD Flutuante da Calculadora Soma Pix via Portal para nunca depender de transform ancestral */}
+      {pixMode &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <FinancePixHud
+            selectedItems={pixSelectedItems}
+            manualDelta={pixManualDelta}
+            onAdjustManual={(delta) =>
+              setPixManualDelta((prev) => Math.round((prev + delta) * 100) / 100)
+            }
+            onClearAll={() => {
+              setPixSelectedIds(new Set());
+              setPixManualDelta(0);
+            }}
+            onClose={() => {
+              setPixMode(false);
+              setPixSelectedIds(new Set());
+              setPixManualDelta(0);
+            }}
+          />,
+          document.body
+        )}
 
       {/* Modal Nativo de Despesa */}
       <FinanceExpenseModal
