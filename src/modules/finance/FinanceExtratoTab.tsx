@@ -8,6 +8,34 @@ import {
   type ProjectedFinanceExpense,
 } from './financeEngine';
 
+const WEEKDAYS_PT = [
+  'Domingo',
+  'Segunda-feira',
+  'Terça-feira',
+  'Quarta-feira',
+  'Quinta-feira',
+  'Sexta-feira',
+  'Sábado',
+];
+
+function formatDateBr(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate || '');
+  if (!match) return isoDate;
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
+function formatDayHeaderBr(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate || '');
+  if (!match) return isoDate;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const d = new Date(year, month - 1, day);
+  const weekday = Number.isNaN(d.getTime()) ? '' : WEEKDAYS_PT[d.getDay()];
+  const br = `${match[3]}/${match[2]}/${match[1]}`;
+  return weekday ? `${br} · ${weekday}` : br;
+}
+
 type ExtratoFilter = 'todos' | 'entradas' | 'saidas';
 
 interface ExtratoRow {
@@ -114,6 +142,17 @@ export function FinanceExtratoTab({
     return rows;
   }, [rows, filter]);
 
+  const groupedByDate = useMemo(() => {
+    const map = new Map<string, ExtratoRow[]>();
+    for (const row of filtered) {
+      const key = row.date || `${currentMonth}-01`;
+      const bucket = map.get(key) || [];
+      bucket.push(row);
+      map.set(key, bucket);
+    }
+    return Array.from(map.entries()).map(([date, items]) => ({ date, items }));
+  }, [filtered, currentMonth]);
+
   const totalEntradas = useMemo(
     () =>
       Number(
@@ -195,29 +234,49 @@ export function FinanceExtratoTab({
             </p>
           </div>
         ) : (
-          <div className="fin-items-list">
-            {filtered.map((row) => (
-              <div key={row.id} className="fin-item" style={{ flexWrap: 'wrap' }}>
-                <div className="fin-item-main">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span className="fin-item-title">{row.title}</span>
-                    <span className="badge">{row.category}</span>
-                  </div>
-                  <div className="fin-item-meta">
-                    {row.date}
-                    {row.meta ? ` · ${row.meta}` : ''}
-                  </div>
-                </div>
-                <strong
-                  className="fin-num"
+          <div>
+            {groupedByDate.map((group) => (
+              <div key={group.date}>
+                <div
                   style={{
-                    fontSize: '0.92rem',
-                    color: row.kind === 'entrada' ? 'var(--status-success)' : 'var(--text-primary)',
+                    padding: '9px 16px',
+                    background: 'var(--bg-elevated)',
+                    borderTop: '1px solid var(--border-subtle)',
+                    borderBottom: '1px solid var(--border-subtle)',
+                    fontSize: '0.74rem',
+                    fontWeight: 600,
+                    color: 'var(--text-secondary)',
+                    letterSpacing: '0.01em',
                   }}
                 >
-                  {row.kind === 'entrada' ? '+' : '−'}
-                  {formatCurrency(row.amount)}
-                </strong>
+                  {formatDayHeaderBr(group.date)}
+                </div>
+                <div className="fin-items-list">
+                  {group.items.map((row) => (
+                    <div key={row.id} className="fin-item" style={{ flexWrap: 'wrap', padding: '12px 16px' }}>
+                      <div className="fin-item-main">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span className="fin-item-title">{row.title}</span>
+                          <span className="badge">{row.category}</span>
+                        </div>
+                        <div className="fin-item-meta">
+                          {formatDateBr(row.date)}
+                          {row.meta ? ` · ${row.meta}` : ''}
+                        </div>
+                      </div>
+                      <strong
+                        className="fin-num"
+                        style={{
+                          fontSize: '0.94rem',
+                          color: row.kind === 'entrada' ? 'var(--status-success)' : 'var(--text-primary)',
+                        }}
+                      >
+                        {row.kind === 'entrada' ? '+' : '−'}
+                        {formatCurrency(row.amount)}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
               </div>
             ))}
           </div>

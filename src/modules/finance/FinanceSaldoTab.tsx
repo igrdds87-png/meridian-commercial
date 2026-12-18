@@ -175,7 +175,7 @@ export function FinanceSaldoTab({
     setUndoBanner({
       message:
         remaining <= 0
-          ? `Quitado ${formatCurrency(effective)} de ${item.nome} (+Em conta).`
+          ? `Quitado ${formatCurrency(effective)} de ${item.nome}.`
           : `Abatido ${formatCurrency(effective)} de ${item.nome} (faltam ${formatCurrency(remaining)}).`,
       prevFinance: prev,
     });
@@ -227,32 +227,37 @@ export function FinanceSaldoTab({
       )}
 
       {/* Ações principais no topo da aba Resumo */}
-      {(onNewExpense || onNewIncome) && (
+      {(onNewIncome || onNewExpense) && (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          {onNewExpense && (
-            <button type="button" className="btn btn-primary" style={{ flex: '1 1 160px' }} onClick={onNewExpense}>
-              <Plus size={15} />
-              <span>Nova Despesa</span>
-            </button>
-          )}
           {onNewIncome && (
-            <button type="button" className="btn btn-secondary" style={{ flex: '1 1 160px' }} onClick={onNewIncome}>
+            <button type="button" className="btn btn-primary" style={{ flex: '1 1 160px' }} onClick={onNewIncome}>
               <Plus size={15} />
               <span>Nova Receita</span>
+            </button>
+          )}
+          {onNewExpense && (
+            <button type="button" className="btn btn-secondary" style={{ flex: '1 1 160px' }} onClick={onNewExpense}>
+              <Plus size={15} />
+              <span>Nova Despesa</span>
             </button>
           )}
         </div>
       )}
 
-      {/* Bloco principal limpo: Em conta + Pessoas me devendo + Projeção do mês */}
+      {/* Bloco principal limpo: Projeção do mês em destaque */}
       <section className="card fin-panel" style={{ padding: '22px 24px' }}>
         <div>
-          <span className="fin-eyebrow">Em conta</span>
+          <span className="fin-eyebrow">Projeção do mês</span>
           <div
             className="fin-hero-balance fin-num"
-            style={{ fontSize: '2.2rem', marginTop: 6, lineHeight: 1.1 }}
+            style={{
+              fontSize: '2.2rem',
+              marginTop: 6,
+              lineHeight: 1.1,
+              color: projecaoSobraMes >= 0 ? 'var(--text-primary)' : 'var(--status-danger)',
+            }}
           >
-            {formatCurrency(saldoEmConta)}
+            {formatCurrency(projecaoSobraMes)}
           </div>
         </div>
 
@@ -277,17 +282,17 @@ export function FinanceSaldoTab({
           </div>
           <div style={{ textAlign: 'right' }}>
             <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block' }}>
-              Projeção do mês
+              Projeção final
             </span>
             <span
               className="fin-num"
               style={{
                 fontSize: '0.98rem',
                 fontWeight: 600,
-                color: projecaoSobraMes >= 0 ? 'var(--accent-bronze-active)' : 'var(--status-danger)',
+                color: totalProjetadoComDividas >= 0 ? 'var(--accent-bronze-active)' : 'var(--status-danger)',
               }}
             >
-              {formatCurrency(projecaoSobraMes)}
+              {formatCurrency(totalProjetadoComDividas)}
             </span>
           </div>
         </div>
