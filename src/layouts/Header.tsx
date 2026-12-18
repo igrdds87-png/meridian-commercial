@@ -91,10 +91,14 @@ export function Header() {
   const timeLabel = formatLocalTime(now);
   const isSettings = location.pathname === '/configuracoes';
   const isFinancePage = location.pathname === '/financeiro';
-  const faculdadeEnabled = Boolean(data.userPreferences.enabledModules?.faculdade);
+  const mods = data.userPreferences.enabledModules;
+  const financasEnabled = mods?.financas !== false;
+  const lembretesEnabled = mods?.lembretes !== false;
+  const agendaEnabled = mods?.agenda !== false;
+  const faculdadeEnabled = Boolean(mods?.faculdade);
   const userName = data.userPreferences.userName?.trim() || '';
   const hasOverdue =
-    overdueSummary.overdueReminders > 0 ||
+    (lembretesEnabled && overdueSummary.overdueReminders > 0) ||
     (faculdadeEnabled && overdueSummary.overdueAcademic > 0);
 
   const assistantUrl = isSafeHttpsUrl(data.userPreferences.assistantUrl)
@@ -236,24 +240,28 @@ export function Header() {
 
               {createOpen && (
                 <div className="meridian-solid-popover" role="menu" aria-label="Criar novo item">
-                  <button
-                    type="button"
-                    className="top-nav-popover-item"
-                    role="menuitem"
-                    onClick={() => handleQuickCreate('reminder', '/lembretes')}
-                  >
-                    <CheckSquare size={14} />
-                    <span>Novo Lembrete</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="top-nav-popover-item"
-                    role="menuitem"
-                    onClick={() => handleQuickCreate('event', '/agenda')}
-                  >
-                    <Calendar size={14} />
-                    <span>Novo Compromisso</span>
-                  </button>
+                  {lembretesEnabled && (
+                    <button
+                      type="button"
+                      className="top-nav-popover-item"
+                      role="menuitem"
+                      onClick={() => handleQuickCreate('reminder', '/lembretes')}
+                    >
+                      <CheckSquare size={14} />
+                      <span>Novo Lembrete</span>
+                    </button>
+                  )}
+                  {agendaEnabled && (
+                    <button
+                      type="button"
+                      className="top-nav-popover-item"
+                      role="menuitem"
+                      onClick={() => handleQuickCreate('event', '/agenda')}
+                    >
+                      <Calendar size={14} />
+                      <span>Novo Compromisso</span>
+                    </button>
+                  )}
                   {faculdadeEnabled && (
                     <button
                       type="button"
@@ -265,7 +273,7 @@ export function Header() {
                       <span>Nova Atividade</span>
                     </button>
                   )}
-                  {!isFinancePage && (
+                  {financasEnabled && !isFinancePage && (
                     <button
                       type="button"
                       className="top-nav-popover-item"

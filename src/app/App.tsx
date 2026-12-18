@@ -1,6 +1,7 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppProvider, useApp } from './AppContext';
 import { MeridianIntroSplash } from '../components/MeridianIntroSplash';
+import { OnboardingFlow } from '../components/OnboardingFlow';
 import { AppShell } from '../layouts/AppShell';
 import { AgendaPage } from '../modules/agenda/AgendaPage';
 import { DashboardPage } from '../modules/dashboard/DashboardPage';
@@ -11,10 +12,22 @@ import { SettingsPage } from '../modules/settings/SettingsPage';
 import { TravelPage } from '../modules/travel/TravelPage';
 
 function AppRoutes() {
-  const { data, ready, introEnabled, introActive, introRunId, finishIntro } = useApp();
+  const { data, ready, cloudMeta, introEnabled, introActive, introRunId, finishIntro } = useApp();
   const showIntro = introActive;
-  const faculdadeEnabled = Boolean(data.userPreferences.enabledModules?.faculdade);
-  const viagemEnabled = Boolean(data.userPreferences.enabledModules?.viagem);
+  const mods = data.userPreferences.enabledModules;
+  const financasEnabled = mods?.financas !== false;
+  const lembretesEnabled = mods?.lembretes !== false;
+  const agendaEnabled = mods?.agenda !== false;
+  const faculdadeEnabled = Boolean(mods?.faculdade);
+  const viagemEnabled = Boolean(mods?.viagem);
+
+  const hasLegacyData =
+    data.reminders.length > 0 ||
+    data.calendarEvents.length > 0 ||
+    data.finance.expenses.length > 0;
+  const onboardingCompleted =
+    data.userPreferences.onboardingCompleted === true ||
+    (data.userPreferences.onboardingCompleted === undefined && hasLegacyData && cloudMeta.connected);
 
   return (
     <>
@@ -36,14 +49,16 @@ function AppRoutes() {
         >
           Carregando Meridian...
         </div>
+      ) : !onboardingCompleted ? (
+        <OnboardingFlow />
       ) : (
         <AppShell>
           <Routes>
             <Route path="/" element={<DashboardPage />} />
-            <Route path="/financeiro" element={<FinancePage />} />
+            <Route path="/financeiro" element={financasEnabled ? <FinancePage /> : <Navigate to="/" replace />} />
             <Route path="/faculdade" element={faculdadeEnabled ? <FacultyPage /> : <Navigate to="/" replace />} />
-            <Route path="/lembretes" element={<RemindersPage />} />
-            <Route path="/agenda" element={<AgendaPage />} />
+            <Route path="/lembretes" element={lembretesEnabled ? <RemindersPage /> : <Navigate to="/" replace />} />
+            <Route path="/agenda" element={agendaEnabled ? <AgendaPage /> : <Navigate to="/" replace />} />
             <Route path="/viagem" element={viagemEnabled ? <TravelPage /> : <Navigate to="/" replace />} />
             <Route path="/configuracoes" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

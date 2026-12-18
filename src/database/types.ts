@@ -185,16 +185,22 @@ export interface PinConfig {
   biometricCredentialId?: string;
 }
 
+export interface EnabledModulesConfig {
+  lembretes: boolean;
+  agenda: boolean;
+  financas: boolean;
+  faculdade: boolean;
+  viagem: boolean;
+}
+
 export interface UserPreferences {
   assistantUrl: string;
   academicPortalUrl: string;
   privacyModeDefault: boolean;
   pinConfig: PinConfig;
   userName?: string;
-  enabledModules?: {
-    faculdade: boolean;
-    viagem: boolean;
-  };
+  onboardingCompleted?: boolean;
+  enabledModules?: EnabledModulesConfig;
   groqApiKey?: string;
   geminiApiKey?: string;
   ttsExtraApiKey?: string;

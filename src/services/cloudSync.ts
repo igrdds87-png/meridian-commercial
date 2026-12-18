@@ -298,6 +298,19 @@ function requireSupabase() {
   return supabase;
 }
 
+export async function getAuthenticatedProfileFirstName(): Promise<string> {
+  if (!supabase) return '';
+  try {
+    const { data } = await supabase.auth.getSession();
+    const meta = (data.session?.user?.user_metadata || {}) as Record<string, unknown>;
+    const full = String(meta.full_name || meta.name || '').trim();
+    if (!full) return '';
+    return full.split(/\s+/)[0] || '';
+  } catch {
+    return '';
+  }
+}
+
 export async function signInWithGoogle(): Promise<void> {
   const client = requireSupabase();
   if (Capacitor.isNativePlatform()) {

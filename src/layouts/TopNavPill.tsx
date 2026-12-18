@@ -15,8 +15,12 @@ export function TopNavPill() {
   const navigate = useNavigate();
   const location = useLocation();
   const today = getTodayStr();
-  const faculdadeEnabled = Boolean(data.userPreferences.enabledModules?.faculdade);
-  const viagemEnabled = Boolean(data.userPreferences.enabledModules?.viagem);
+  const mods = data.userPreferences.enabledModules;
+  const financasEnabled = mods?.financas !== false;
+  const lembretesEnabled = mods?.lembretes !== false;
+  const agendaEnabled = mods?.agenda !== false;
+  const faculdadeEnabled = Boolean(mods?.faculdade);
+  const viagemEnabled = Boolean(mods?.viagem);
 
   const hasPendingBills = useMemo(() => {
     const monthKey = getCurrentMonthKey();
@@ -50,18 +54,20 @@ export function TopNavPill() {
   return (
     <nav className="silent-module-bar" aria-label="Módulos principais da Meridian">
       <div className="silent-module-list">
-        <button
-          type="button"
-          className={`silent-module-btn ${location.pathname === '/financeiro' ? 'active' : ''}`}
-          aria-pressed={location.pathname === '/financeiro'}
-          onClick={() => handleSelectModule('/financeiro')}
-        >
-          <span className="arch-nav-icon">
-            <Wallet size={15} strokeWidth={1.65} />
-            {hasPendingBills && <span className="arch-dot bronze" aria-hidden="true" />}
-          </span>
-          <span>Finanças</span>
-        </button>
+        {financasEnabled && (
+          <button
+            type="button"
+            className={`silent-module-btn ${location.pathname === '/financeiro' ? 'active' : ''}`}
+            aria-pressed={location.pathname === '/financeiro'}
+            onClick={() => handleSelectModule('/financeiro')}
+          >
+            <span className="arch-nav-icon">
+              <Wallet size={15} strokeWidth={1.65} />
+              {hasPendingBills && <span className="arch-dot bronze" aria-hidden="true" />}
+            </span>
+            <span>Finanças</span>
+          </button>
+        )}
 
         {faculdadeEnabled && (
           <button
@@ -75,31 +81,35 @@ export function TopNavPill() {
           </button>
         )}
 
-        <button
-          type="button"
-          className={`silent-module-btn ${location.pathname === '/lembretes' ? 'active' : ''}`}
-          aria-pressed={location.pathname === '/lembretes'}
-          onClick={() => handleSelectModule('/lembretes')}
-        >
-          <span className="arch-nav-icon">
-            <CheckSquare size={15} strokeWidth={1.65} />
-            {hasOverdueReminders && <span className="arch-dot vivid-red" aria-hidden="true" />}
-          </span>
-          <span>Lembretes</span>
-        </button>
+        {lembretesEnabled && (
+          <button
+            type="button"
+            className={`silent-module-btn ${location.pathname === '/lembretes' ? 'active' : ''}`}
+            aria-pressed={location.pathname === '/lembretes'}
+            onClick={() => handleSelectModule('/lembretes')}
+          >
+            <span className="arch-nav-icon">
+              <CheckSquare size={15} strokeWidth={1.65} />
+              {hasOverdueReminders && <span className="arch-dot vivid-red" aria-hidden="true" />}
+            </span>
+            <span>Lembretes</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          className={`silent-module-btn ${location.pathname === '/agenda' ? 'active' : ''}`}
-          aria-pressed={location.pathname === '/agenda'}
-          onClick={() => handleSelectModule('/agenda')}
-        >
-          <span className="arch-nav-icon">
-            <Calendar size={15} strokeWidth={1.65} />
-            {hasTodayAgenda && <span className="arch-dot bronze" aria-hidden="true" />}
-          </span>
-          <span>Agenda</span>
-        </button>
+        {agendaEnabled && (
+          <button
+            type="button"
+            className={`silent-module-btn ${location.pathname === '/agenda' ? 'active' : ''}`}
+            aria-pressed={location.pathname === '/agenda'}
+            onClick={() => handleSelectModule('/agenda')}
+          >
+            <span className="arch-nav-icon">
+              <Calendar size={15} strokeWidth={1.65} />
+              {hasTodayAgenda && <span className="arch-dot bronze" aria-hidden="true" />}
+            </span>
+            <span>Agenda</span>
+          </button>
+        )}
 
         {viagemEnabled && (
           <button

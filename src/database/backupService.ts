@@ -332,7 +332,12 @@ function sanitizePreferences(raw: unknown): UserPreferences {
     academicPortalUrl: isSafeHttpsUrl(portalRaw) ? portalRaw : '',
     privacyModeDefault: Boolean(p.privacyModeDefault),
     userName: userNameRaw,
+    onboardingCompleted:
+      typeof p.onboardingCompleted === 'boolean' ? p.onboardingCompleted : undefined,
     enabledModules: {
+      lembretes: rawModules?.lembretes !== false,
+      agenda: rawModules?.agenda !== false,
+      financas: rawModules?.financas !== false,
       faculdade: Boolean(rawModules?.faculdade),
       viagem: Boolean(rawModules?.viagem),
     },

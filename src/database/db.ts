@@ -41,15 +41,21 @@ export const DEFAULT_REMINDER_LISTS: ReminderList[] = [];
 
 export const DEFAULT_APP_LINKS: AppLink[] = [];
 
+export const DEFAULT_ENABLED_MODULES = {
+  lembretes: true,
+  agenda: true,
+  financas: true,
+  faculdade: false,
+  viagem: false,
+};
+
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   assistantUrl: DEFAULT_ASSISTANT_URL,
   academicPortalUrl: '',
   privacyModeDefault: false,
   userName: '',
-  enabledModules: {
-    faculdade: false,
-    viagem: false,
-  },
+  onboardingCompleted: false,
+  enabledModules: { ...DEFAULT_ENABLED_MODULES },
   groqApiKey: '',
   geminiApiKey: '',
   ttsExtraApiKey: '',
@@ -257,7 +263,13 @@ export async function ensureInitialStores(): Promise<void> {
     await db.put('userPreferences', { key: 'preferences', value: DEFAULT_USER_PREFERENCES });
   } else {
     const current = prefRow.value as Partial<UserPreferences>;
-    const needsUpdate = !current.assistantUrl || !current.enabledModules;
+    const curMods = current.enabledModules as Partial<Record<string, boolean>> | undefined;
+    const needsUpdate =
+      !current.assistantUrl ||
+      !curMods ||
+      typeof curMods.lembretes !== 'boolean' ||
+      typeof curMods.agenda !== 'boolean' ||
+      typeof curMods.financas !== 'boolean';
     if (needsUpdate) {
       await db.put('userPreferences', {
         key: 'preferences',
@@ -266,8 +278,11 @@ export async function ensureInitialStores(): Promise<void> {
           ...current,
           assistantUrl: current.assistantUrl || DEFAULT_ASSISTANT_URL,
           enabledModules: {
-            faculdade: Boolean(current.enabledModules?.faculdade),
-            viagem: Boolean(current.enabledModules?.viagem),
+            lembretes: curMods?.lembretes !== false,
+            agenda: curMods?.agenda !== false,
+            financas: curMods?.financas !== false,
+            faculdade: Boolean(curMods?.faculdade),
+            viagem: Boolean(curMods?.viagem),
           },
         },
       });

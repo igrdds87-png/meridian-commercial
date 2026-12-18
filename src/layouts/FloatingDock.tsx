@@ -21,10 +21,18 @@ function isTouchPrimary(): boolean {
 
 export function FloatingDock() {
   const { data, triggerQuickCreate } = useApp();
-  const faculdadeEnabled = Boolean(data.userPreferences.enabledModules?.faculdade);
-  const visibleDockTabs = faculdadeEnabled
-    ? DOCK_TABS
-    : DOCK_TABS.filter((tab) => tab.to !== '/faculdade');
+  const mods = data.userPreferences.enabledModules;
+  const financasEnabled = mods?.financas !== false;
+  const lembretesEnabled = mods?.lembretes !== false;
+  const agendaEnabled = mods?.agenda !== false;
+  const faculdadeEnabled = Boolean(mods?.faculdade);
+  const visibleDockTabs = DOCK_TABS.filter((tab) => {
+    if (tab.to === '/financeiro') return financasEnabled;
+    if (tab.to === '/faculdade') return faculdadeEnabled;
+    if (tab.to === '/lembretes') return lembretesEnabled;
+    if (tab.to === '/agenda') return agendaEnabled;
+    return true;
+  });
   const navigate = useNavigate();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -200,23 +208,27 @@ export function FloatingDock() {
           className={`dock-quick-menu ${menuOpen ? 'open' : 'closed'}`}
           aria-hidden={!menuOpen}
         >
-          <button
-            type="button"
-            className="dock-quick-item"
-            onClick={() => handleQuickAction('expense', '/financeiro')}
-          >
-            <Wallet size={15} color="var(--text-secondary)" />
-            <span>Nova Despesa</span>
-          </button>
+          {financasEnabled && (
+            <button
+              type="button"
+              className="dock-quick-item"
+              onClick={() => handleQuickAction('expense', '/financeiro')}
+            >
+              <Wallet size={15} color="var(--text-secondary)" />
+              <span>Nova Despesa</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            className="dock-quick-item"
-            onClick={() => handleQuickAction('reminder', '/lembretes')}
-          >
-            <CheckSquare size={15} color="var(--text-secondary)" />
-            <span>Novo Lembrete</span>
-          </button>
+          {lembretesEnabled && (
+            <button
+              type="button"
+              className="dock-quick-item"
+              onClick={() => handleQuickAction('reminder', '/lembretes')}
+            >
+              <CheckSquare size={15} color="var(--text-secondary)" />
+              <span>Novo Lembrete</span>
+            </button>
+          )}
 
           {faculdadeEnabled && (
             <button
@@ -229,14 +241,16 @@ export function FloatingDock() {
             </button>
           )}
 
-          <button
-            type="button"
-            className="dock-quick-item"
-            onClick={() => handleQuickAction('event', '/agenda')}
-          >
-            <Calendar size={15} color="var(--text-secondary)" />
-            <span>Novo Compromisso</span>
-          </button>
+          {agendaEnabled && (
+            <button
+              type="button"
+              className="dock-quick-item"
+              onClick={() => handleQuickAction('event', '/agenda')}
+            >
+              <Calendar size={15} color="var(--text-secondary)" />
+              <span>Novo Compromisso</span>
+            </button>
+          )}
         </div>
 
         <button

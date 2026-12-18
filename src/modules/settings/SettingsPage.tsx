@@ -221,20 +221,38 @@ export function SettingsPage() {
     showToast('Sessão encerrada neste aparelho.', 'info');
   };
 
-  const handleToggleOptionalModule = async (mod: 'faculdade' | 'viagem', enabled: boolean) => {
-    const current = data.userPreferences.enabledModules || { faculdade: false, viagem: false };
+  const handleToggleOptionalModule = async (
+    mod: 'lembretes' | 'agenda' | 'financas' | 'faculdade' | 'viagem',
+    enabled: boolean
+  ) => {
+    const cur = data.userPreferences.enabledModules;
+    const next = {
+      lembretes: cur?.lembretes !== false,
+      agenda: cur?.agenda !== false,
+      financas: cur?.financas !== false,
+      faculdade: Boolean(cur?.faculdade),
+      viagem: Boolean(cur?.viagem),
+      [mod]: enabled,
+    };
+    const activeCount = Object.values(next).filter(Boolean).length;
+    if (activeCount === 0) {
+      showToast('Mantenha pelo menos 1 módulo ativo.', 'warning');
+      return;
+    }
     await saveUserPreferences({
       ...data.userPreferences,
-      enabledModules: {
-        ...current,
-        [mod]: enabled,
-      },
+      enabledModules: next,
     });
     await refreshData();
+    const labels: Record<typeof mod, string> = {
+      lembretes: 'Lembretes',
+      agenda: 'Agenda',
+      financas: 'Finanças',
+      faculdade: 'Estudos / Faculdade',
+      viagem: 'Viagem',
+    };
     showToast(
-      enabled
-        ? `Módulo ${mod === 'faculdade' ? 'Estudos / Faculdade' : 'Viagem'} ativado.`
-        : `Módulo ${mod === 'faculdade' ? 'Estudos / Faculdade' : 'Viagem'} desativado.`,
+      enabled ? `Módulo ${labels[mod]} ativado.` : `Módulo ${labels[mod]} desativado.`,
       'info'
     );
   };
@@ -720,11 +738,11 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* MÓDULOS OPCIONAIS & PERFIL */}
+      {/* MÓDULOS & PERFIL */}
       <section className="card" style={{ padding: 20 }}>
-        <h2 style={{ margin: '0 0 4px', fontSize: '0.96rem', fontWeight: 600 }}>Módulos opcionais</h2>
+        <h2 style={{ margin: '0 0 4px', fontSize: '0.96rem', fontWeight: 600 }}>Módulos ativos</h2>
         <p style={{ margin: '0 0 14px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-          Ative apenas os módulos extras que fazem sentido para a sua rotina
+          Escolha quais módulos aparecem na sua barra inicial (mínimo de 1 ativo)
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -778,49 +796,45 @@ export function SettingsPage() {
             </div>
           )}
 
-          <label
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              cursor: 'pointer',
-            }}
-          >
-            <div>
-              <div style={{ fontSize: '0.9rem', fontWeight: 500 }}>Estudos / Faculdade</div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                Disciplinas, provas, trabalhos e calendário acadêmico
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={Boolean(data.userPreferences.enabledModules?.faculdade)}
-              onChange={(e) => void handleToggleOptionalModule('faculdade', e.target.checked)}
-            />
-          </label>
-
-          <label
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              cursor: 'pointer',
-            }}
-          >
-            <div>
-              <div style={{ fontSize: '0.9rem', fontWeight: 500 }}>Viagem</div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                Roteiros dia a dia, passeios e anotações de viagem
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={Boolean(data.userPreferences.enabledModules?.viagem)}
-              onChange={(e) => void handleToggleOptionalModule('viagem', e.target.checked)}
-            />
-          </label>
+          {(
+            [
+              { key: 'lembretes', title: 'Lembretes', desc: 'Listas, tarefas rápidas e alertas' },
+              { key: 'agenda', title: 'Agenda', desc: 'Compromissos, datas e visão mensal' },
+              { key: 'financas', title: 'Finanças', desc: 'Saldo, receitas, contas e cartão' },
+              { key: 'faculdade', title: 'Estudos / Faculdade', desc: 'Disciplinas, provas, trabalhos e calendário acadêmico' },
+              { key: 'viagem', title: 'Viagem', desc: 'Roteiros dia a dia, mala e reservas' },
+            ] as const
+          ).map((item) => {
+            const cur = data.userPreferences.enabledModules;
+            const checked =
+              item.key === 'faculdade' || item.key === 'viagem'
+                ? Boolean(cur?.[item.key])
+                : cur?.[item.key] !== false;
+            return (
+              <label
+                key={item.key}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  cursor: 'pointer',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '0.9rem', fontWeight: 500 }}>{item.title}</div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    {item.desc}
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={(e) => void handleToggleOptionalModule(item.key, e.target.checked)}
+                />
+              </label>
+            );
+          })}
 
           <form
             className="form-grid"
