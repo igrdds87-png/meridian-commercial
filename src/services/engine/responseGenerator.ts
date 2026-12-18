@@ -1,5 +1,5 @@
 import { parseLocalDate } from '../../utils/dates';
-export const persona = { address: 'Senhor Igor' };
+export const persona = { address: 'você' };
 export const missing = 'Não encontrei essa informação nos seus registros.';
 export const displayDate = (d: string) =>
   d

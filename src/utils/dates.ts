@@ -81,9 +81,9 @@ export function isDateOverdue(dateStr: string, timeStr?: string): boolean {
 
 export function getGreetingByHour(now: Date = new Date()): string {
   const hour = now.getHours();
-  if (hour >= 5 && hour < 12) return 'Bom dia, Senhor Igor';
-  if (hour >= 12 && hour < 18) return 'Boa tarde, Senhor Igor';
-  return 'Boa noite, Senhor Igor';
+  if (hour >= 5 && hour < 12) return 'Bom dia';
+  if (hour >= 12 && hour < 18) return 'Boa tarde';
+  return 'Boa noite';
 }
 
 const WEEKDAYS_FULL = [

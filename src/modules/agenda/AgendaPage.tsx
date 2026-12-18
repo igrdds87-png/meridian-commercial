@@ -404,6 +404,8 @@ export function AgendaPage() {
       setModalOpen(true);
     } else if (item.origin === 'faculdade') {
       navigate('/faculdade');
+    } else if (item.origin === 'viagem') {
+      navigate('/viagem');
     } else if (item.origin === 'financas') {
       navigate('/financeiro');
     } else {

@@ -1163,13 +1163,13 @@ export function SettingsPage() {
           </label>
 
           <label className="field">
-            <span className="field-label">URL do Portal Acadêmico AVA CEAP (somente https://)</span>
+            <span className="field-label">URL do Portal Acadêmico (somente https://)</span>
             <input
               type="url"
               className="input"
               value={portalUrl}
               onChange={(e) => setPortalUrl(e.target.value)}
-              placeholder="https://ava.ceap.br/form-login.php"
+              placeholder="https://portal.suafaculdade.edu.br/"
             />
           </label>
 
@@ -1523,7 +1523,7 @@ export function SettingsPage() {
               className="input"
               value={linkLabel}
               onChange={(e) => setLinkLabel(e.target.value)}
-              placeholder="Ex.: CEJUSC, Biblioteca, Notion"
+              placeholder="Ex.: Portal, Biblioteca, Notion"
               required
             />
           </label>

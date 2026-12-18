@@ -54,7 +54,7 @@ export async function registerDeviceBiometric(): Promise<string> {
       user: {
         id: userId as BufferSource,
         name: 'senhor.igor@meridian.local',
-        displayName: 'Senhor Igor',
+        displayName: 'Usuário Meridian',
       },
       pubKeyCredParams: [
         { alg: -7, type: 'public-key' },

@@ -13,7 +13,7 @@ import {
 const ICON_MAP = {
   Carro: Car,
   Tecnologia: Cpu,
-  Namorada: Heart,
+  Presentes: Heart,
   Entretenimento: Tv,
   Higiene: Sparkles,
   Alimentação: Utensils,
