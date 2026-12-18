@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Minus, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { Dialog } from '../../components/Dialog';
 import type { FinanceData, FinanceReceivable } from '../../database/types';
 import { getTodayStr } from '../../utils/dates';
@@ -16,6 +16,8 @@ interface FinanceSaldoTabProps {
   receitasPrevistas: number;
   despesasPendentes: number;
   gastosMesTotal?: number;
+  onNewExpense?: () => void;
+  onNewIncome?: () => void;
   onCommit: (next: FinanceData, toastMsg?: string) => Promise<void>;
 }
 
@@ -25,6 +27,8 @@ export function FinanceSaldoTab({
   receitasPrevistas,
   despesasPendentes,
   gastosMesTotal = 0,
+  onNewExpense,
+  onNewIncome,
   onCommit,
 }: FinanceSaldoTabProps) {
   const saldoEmConta =
@@ -34,10 +38,6 @@ export function FinanceSaldoTab({
       ? Number(Number(finance.saldoEmConta).toFixed(2))
       : 0;
   const receivables = finance.receivables || [];
-
-  const [editingBalance, setEditingBalance] = useState(false);
-  const [balanceDraft, setBalanceDraft] = useState('');
-  const [quickMode, setQuickMode] = useState<'set' | 'in' | 'out'>('set');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<FinanceReceivable | null>(null);
@@ -67,33 +67,10 @@ export function FinanceSaldoTab({
     () => Number(pendingReceivables.reduce((acc, r) => acc + r.valorRestante, 0).toFixed(2)),
     [pendingReceivables]
   );
-  const totalProjetado = Number((saldoEmConta + totalAReceber).toFixed(2));
   const projecaoSobraMes = Number((saldoEmConta + receitasPrevistas - despesasPendentes).toFixed(2));
   const totalProjetadoComDividas = Number(
     (saldoEmConta + receitasPrevistas + totalAReceber - despesasPendentes).toFixed(2)
   );
-
-  const openBalanceEditor = (mode: 'set' | 'in' | 'out') => {
-    setQuickMode(mode);
-    setBalanceDraft(mode === 'set' ? formatInputNumber(saldoEmConta) : '');
-    setEditingBalance(true);
-  };
-
-  const commitBalance = async () => {
-    const val = parseCurrencyInput(balanceDraft);
-    const nextSaldo =
-      quickMode === 'set'
-        ? val
-        : quickMode === 'in'
-          ? Number((saldoEmConta + val).toFixed(2))
-          : Number((saldoEmConta - val).toFixed(2));
-    const now = Date.now();
-    await onCommit(
-      { ...finance, saldoEmConta: nextSaldo, saldoUpdatedAt: now, updatedAt: now },
-      'Saldo atualizado.'
-    );
-    setEditingBalance(false);
-  };
 
   const openNewReceivable = () => {
     setEditingItem(null);
@@ -249,95 +226,39 @@ export function FinanceSaldoTab({
         </div>
       )}
 
-      {/* Painel único minimalista: Em Conta + A Receber + Total Projetado */}
-      <section className="card fin-panel" style={{ padding: '20px 22px' }}>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            gap: 12,
-            flexWrap: 'wrap',
-          }}
-        >
-          <div>
-            <span className="fin-eyebrow">Em conta</span>
-            <div
-              className="fin-hero-balance fin-num"
-              style={{ fontSize: '2rem', marginTop: 4, lineHeight: 1.1 }}
-            >
-              {formatCurrency(saldoEmConta)}
-            </div>
-          </div>
-
-          {!editingBalance && (
-            <div style={{ display: 'inline-flex', gap: 4 }}>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => openBalanceEditor('in')}
-                title="Somar entrada"
-                aria-label="Somar entrada"
-              >
-                <Plus size={15} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => openBalanceEditor('out')}
-                title="Subtrair saída"
-                aria-label="Subtrair saída"
-              >
-                <Minus size={15} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => openBalanceEditor('set')}
-                title="Editar saldo em conta"
-                aria-label="Editar saldo em conta"
-              >
-                <Pencil size={14} />
-              </button>
-            </div>
+      {/* Ações principais no topo da aba Resumo */}
+      {(onNewExpense || onNewIncome) && (
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {onNewExpense && (
+            <button type="button" className="btn btn-primary" style={{ flex: '1 1 160px' }} onClick={onNewExpense}>
+              <Plus size={15} />
+              <span>Nova Despesa</span>
+            </button>
+          )}
+          {onNewIncome && (
+            <button type="button" className="btn btn-secondary" style={{ flex: '1 1 160px' }} onClick={onNewIncome}>
+              <Plus size={15} />
+              <span>Nova Receita</span>
+            </button>
           )}
         </div>
+      )}
 
-        {editingBalance && (
-          <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-            <input
-              type="text"
-              inputMode="decimal"
-              autoFocus
-              className="input fin-num"
-              style={{ flex: '1 1 160px' }}
-              value={balanceDraft}
-              onChange={(e) => setBalanceDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void commitBalance();
-                if (e.key === 'Escape') setEditingBalance(false);
-              }}
-              placeholder={
-                quickMode === 'set'
-                  ? 'Novo saldo (ex: 850,00)'
-                  : quickMode === 'in'
-                    ? 'Entrada (+)'
-                    : 'Saída (−)'
-              }
-            />
-            <button type="button" className="btn btn-primary" onClick={() => void commitBalance()}>
-              <Check size={14} />
-              <span>Salvar</span>
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => setEditingBalance(false)}>
-              Cancelar
-            </button>
+      {/* Bloco principal limpo: Em conta + Pessoas me devendo + Projeção do mês */}
+      <section className="card fin-panel" style={{ padding: '22px 24px' }}>
+        <div>
+          <span className="fin-eyebrow">Em conta</span>
+          <div
+            className="fin-hero-balance fin-num"
+            style={{ fontSize: '2.2rem', marginTop: 6, lineHeight: 1.1 }}
+          >
+            {formatCurrency(saldoEmConta)}
           </div>
-        )}
+        </div>
 
         <div
           style={{
-            marginTop: 16,
+            marginTop: 18,
             paddingTop: 14,
             borderTop: '1px solid var(--border-subtle)',
             display: 'flex',
@@ -347,94 +268,62 @@ export function FinanceSaldoTab({
           }}
         >
           <div>
-            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block' }}>
+            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block' }}>
               Pessoas me devendo
             </span>
-            <span className="fin-num" style={{ fontSize: '0.96rem', fontWeight: 600 }}>
+            <span className="fin-num" style={{ fontSize: '0.98rem', fontWeight: 600 }}>
               {formatCurrency(totalAReceber)}
             </span>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block' }}>
-              Total projetado
+            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block' }}>
+              Projeção do mês
             </span>
             <span
               className="fin-num"
-              style={{ fontSize: '0.96rem', fontWeight: 600, color: 'var(--accent-bronze-active)' }}
+              style={{
+                fontSize: '0.98rem',
+                fontWeight: 600,
+                color: projecaoSobraMes >= 0 ? 'var(--accent-bronze-active)' : 'var(--status-danger)',
+              }}
             >
-              {formatCurrency(totalProjetado)}
+              {formatCurrency(projecaoSobraMes)}
             </span>
           </div>
         </div>
       </section>
 
-      {/* Painel compacto: Projeção do Mês */}
+      {/* Resumo enxuto do mês */}
       <section className="card fin-panel" style={{ padding: '18px 22px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 }}>
-          <span className="fin-eyebrow">Projeção do mês · {formatMonthLabel(currentMonth)}</span>
+          <span className="fin-eyebrow">Resumo do mês · {formatMonthLabel(currentMonth)}</span>
         </div>
 
         <div className="fin-divider-list">
           <div className="fin-static-row">
-            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Em conta (hoje)</span>
-            <strong className="fin-num">{formatCurrency(saldoEmConta)}</strong>
+            <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Contas pendentes</span>
+            <strong className="fin-num">−{formatCurrency(despesasPendentes)}</strong>
           </div>
           <div className="fin-static-row">
-            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Receitas a entrar (previstas)</span>
-            <strong className="fin-num">+{formatCurrency(receitasPrevistas)}</strong>
-          </div>
-          <div className="fin-static-row">
-            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Pessoas me devendo (a receber)</span>
-            <strong className="fin-num">+{formatCurrency(totalAReceber)}</strong>
-          </div>
-          <div className="fin-static-row">
-            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Dinheiro gasto no mês</span>
-            <strong className="fin-num">
-              {formatCurrency(gastosMesTotal)}
-              {saldoEmConta + gastosMesTotal > 0
-                ? ` (${Math.min(100, Math.round((gastosMesTotal / (saldoEmConta + gastosMesTotal)) * 100))}% da conta)`
-                : ''}
+            <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Receitas previstas</span>
+            <strong className="fin-num" style={{ color: 'var(--status-success)' }}>
+              +{formatCurrency(receitasPrevistas)}
             </strong>
           </div>
           <div className="fin-static-row">
-            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Contas pendentes do mês</span>
-            <strong className="fin-num">−{formatCurrency(despesasPendentes)}</strong>
+            <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Dinheiro gasto no mês</span>
+            <strong className="fin-num">{formatCurrency(gastosMesTotal)}</strong>
           </div>
-        </div>
-
-        <div
-          style={{
-            marginTop: 14,
-            paddingTop: 12,
-            borderTop: '1px solid var(--border-subtle)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'baseline',
-            gap: 12,
-            flexWrap: 'wrap',
-          }}
-        >
-          <div>
-            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block' }}>
-              Projeção de sobra no mês
-            </span>
+          <div className="fin-static-row">
+            <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Projeção final</span>
             <strong
               className="fin-num"
               style={{
-                fontSize: '1.15rem',
-                color: projecaoSobraMes >= 0 ? 'var(--accent-bronze-active)' : 'var(--danger, #e55353)',
+                color: totalProjetadoComDividas >= 0 ? 'var(--accent-bronze-active)' : 'var(--status-danger)',
               }}
             >
-              {formatCurrency(projecaoSobraMes)}
-            </strong>
-          </div>
-          <div style={{ textAlign: 'right' }}>
-            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block' }}>
-              Total projetado com dívidas
-            </span>
-            <span className="fin-num" style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
               {formatCurrency(totalProjetadoComDividas)}
-            </span>
+            </strong>
           </div>
         </div>
       </section>

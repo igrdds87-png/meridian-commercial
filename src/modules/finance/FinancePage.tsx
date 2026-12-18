@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Cloud,
   Download,
+  MoreHorizontal,
   Pencil,
   Plus,
   Upload,
@@ -22,9 +23,8 @@ import type { FinanceData, FinanceExpense } from '../../database/types';
 import { migrateLegacyFinanceFromCloud } from '../../services/cloudSync';
 import { FinanceExpenseItem } from './FinanceExpenseItem';
 import { FinanceExpenseModal } from './FinanceExpenseModal';
-import { FinanceGastosMesTab } from './FinanceGastosMesTab';
+import { FinanceExtratoTab } from './FinanceExtratoTab';
 import { FinancePixHud } from './FinancePixHud';
-import { FinanceReceitasTab } from './FinanceReceitasTab';
 import { FinanceSaldoTab } from './FinanceSaldoTab';
 import {
   addMonths,
@@ -43,7 +43,7 @@ import {
   type ProjectedFinanceExpense,
 } from './financeEngine';
 
-type FinanceTab = 'saldo' | 'gastos' | 'receitas' | 'contas' | 'compartilhados';
+type FinanceTab = 'resumo' | 'extrato' | 'contas' | 'compartilhados';
 type BillFilter = 'todas' | 'pendentes' | 'pagas';
 
 function EditableIncomeRow({
@@ -169,12 +169,20 @@ export function FinancePage() {
 
   const todayMonth = useMemo(() => getCurrentMonthKey(), []);
   const [currentMonth, setCurrentMonth] = useState(() => window.location.hash.includes('assistant=pix') && assistantContext.pix.month ? assistantContext.pix.month : todayMonth);
-  const [activeTab, setActiveTab] = useState<FinanceTab>('saldo');
+  const [activeTab, setActiveTab] = useState<FinanceTab>('resumo');
   const [resumoExpanded, setResumoExpanded] = useState(false);
   const [billFilter, setBillFilter] = useState<BillFilter>('todas');
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<FinanceExpense | null>(null);
+
+  // Modal Nova Receita (Fixa mensal ou Avulsa/Extra)
+  const [incomeModalOpen, setIncomeModalOpen] = useState(false);
+  const [incomeType, setIncomeType] = useState<'fixa' | 'extra'>('extra');
+  const [incomeName, setIncomeName] = useState('');
+  const [incomeAmount, setIncomeAmount] = useState('');
+  const [incomeReceived, setIncomeReceived] = useState(true);
 
   // Migração direta do Financeiro Antigo dentro da aba Finanças
   const [migrateOpen, setMigrateOpen] = useState(false);
@@ -511,10 +519,61 @@ export function FinancePage() {
     setModalOpen(true);
   };
 
+  const handleSaveNewIncome = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const val = parseCurrencyInput(incomeAmount);
+    if (val <= 0) return;
+    const now = Date.now();
+
+    if (incomeType === 'fixa') {
+      const nextConfig = {
+        defaults: { ...finance.incomeConfig.defaults, salario: val },
+        overrides: { ...finance.incomeConfig.overrides },
+      };
+      await persistFinance({ ...finance, incomeConfig: nextConfig, updatedAt: now });
+      showToast('Receita mensal fixa atualizada.', 'success');
+    } else {
+      const today = new Date();
+      const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      const entry = {
+        id: `inc_${now}`,
+        nome: incomeName.trim() || 'Receita avulsa',
+        categoria: 'Renda extra' as const,
+        valor: val,
+        data: todayIso.startsWith(currentMonth) ? todayIso : `${currentMonth}-01`,
+        mes: currentMonth,
+        status: (incomeReceived ? 'recebido' : 'previsto') as 'recebido' | 'previsto',
+        somadoEmConta: incomeReceived,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const nextSaldo = incomeReceived
+        ? Number((saldoEmConta + val).toFixed(2))
+        : saldoEmConta;
+      await persistFinance({
+        ...finance,
+        saldoEmConta: nextSaldo,
+        saldoUpdatedAt: incomeReceived ? now : finance.saldoUpdatedAt,
+        updatedAt: now,
+        incomes: [entry, ...(finance.incomes || [])],
+      });
+      showToast(
+        incomeReceived
+          ? `Receita recebida (+${formatCurrency(val)} em conta).`
+          : 'Receita prevista adicionada.',
+        'success'
+      );
+    }
+
+    setIncomeName('');
+    setIncomeAmount('');
+    setIncomeModalOpen(false);
+  };
+
   const handleTogglePixMode = () => {
     setPixMode((prev) => {
       const next = !prev;
-      if (next && window.innerWidth < 960 && activeTab === 'saldo') {
+      if (next && window.innerWidth < 960 && activeTab === 'resumo') {
         setActiveTab('contas');
       }
       if (!next) {
@@ -595,147 +654,130 @@ export function FinancePage() {
 
   return (
     <div style={{ paddingBottom: pixMode ? 120 : 0 }}>
-      {/* Cabeçalho nativo do módulo Finanças */}
-      <div className="module-header">
-        <div>
-          <h1 className="module-title">Finanças</h1>
-          <p className="module-subtitle">
-            Orçamento mensal, parcelas, contas pessoais e acompanhamento de cartão
-          </p>
-        </div>
+      {/* Topo limpo: Finanças à esquerda, seletor de mês + Soma Pix + menu ••• à direita */}
+      <div
+        className="module-header"
+        style={{ alignItems: 'center', marginBottom: 14, gap: 12 }}
+      >
+        <h1 className="module-title" style={{ margin: 0 }}>
+          Finanças
+        </h1>
 
-        <div className="module-actions">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => {
-              setMigrateError('');
-              setMigrateOpen(true);
-            }}
-            title="Importar lançamentos do aplicativo financeiro antigo"
-          >
-            <Download size={15} />
-            <span>Migrar dados</span>
-          </button>
-
-          <button
-            type="button"
-            className={`btn ${pixMode ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={handleTogglePixMode}
-          >
-            <Calculator size={15} />
-            <span>Soma Pix</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              setEditingExpense(null);
-              setModalOpen(true);
-            }}
-          >
-            <Plus size={16} />
-            <span>Nova Despesa</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Convite discreto quando ainda não há lançamentos financeiros */}
-      {finance.expenses.length === 0 && finance.incomeConfig.defaults.salario === 0 && (
-        <div
-          className="card"
-          style={{
-            padding: '14px 18px',
-            marginBottom: 16,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-            Já utilizava o aplicativo financeiro antigo? Importe todos os seus lançamentos, parcelas e salários em 1 clique.
-          </div>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ minHeight: 36, fontSize: '0.8rem', padding: '0 12px' }}
-            onClick={() => {
-              setMigrateError('');
-              setMigrateOpen(true);
-            }}
-          >
-            <Cloud size={14} color="var(--accent-bronze)" />
-            <span>Importar do Financeiro Antigo</span>
-          </button>
-        </div>
-      )}
-
-      {/* Barra de Ciclo Mensal + Abas Internas */}
-      <div className="fin-controls-bar">
-        <div className="fin-month-stepper">
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Mês anterior"
-            onClick={() => setCurrentMonth((m) => addMonths(m, -1))}
-          >
-            <ChevronLeft size={17} />
-          </button>
-
-          <button
-            type="button"
-            className="fin-month-label"
-            onClick={() => setCurrentMonth(todayMonth)}
-            title="Voltar ao mês atual"
-          >
-            {formatMonthLabel(currentMonth)}
-          </button>
-
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Próximo mês"
-            onClick={() => setCurrentMonth((m) => addMonths(m, 1))}
-          >
-            <ChevronRight size={17} />
-          </button>
-        </div>
-
-        <div className="fin-tabs" role="tablist" aria-label="Visões de Finanças">
-          {(
-            [
-              { id: 'saldo', label: 'Saldo' },
-              { id: 'gastos', label: `Gastos do mês (${monthDailyExpenses.length})` },
-              { id: 'receitas', label: `Receitas (${monthIncomes.length})` },
-              { id: 'contas', label: `Minhas Contas (${summary.igorTotalCount})` },
-              { id: 'compartilhados', label: 'Cartão & Compartilhados' },
-            ] as const
-          ).map((tab) => (
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <div className="fin-month-stepper">
             <button
-              key={tab.id}
               type="button"
-              role="tab"
-              aria-selected={activeTab === tab.id}
-              className={`fin-tab-btn ${activeTab === tab.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
+              className="icon-btn"
+              aria-label="Mês anterior"
+              onClick={() => setCurrentMonth((m) => addMonths(m, -1))}
             >
-              {tab.label}
+              <ChevronLeft size={17} />
             </button>
-          ))}
+
+            <button
+              type="button"
+              className="fin-month-label"
+              onClick={() => setCurrentMonth(todayMonth)}
+              title="Voltar ao mês atual"
+            >
+              {formatMonthLabel(currentMonth)}
+            </button>
+
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Próximo mês"
+              onClick={() => setCurrentMonth((m) => addMonths(m, 1))}
+            >
+              <ChevronRight size={17} />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="icon-btn"
+            style={pixMode ? { color: 'var(--accent-bronze)' } : undefined}
+            onClick={handleTogglePixMode}
+            title="Soma Pix"
+            aria-label="Soma Pix"
+          >
+            <Calculator size={16} />
+          </button>
+
+          <div style={{ position: 'relative' }}>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setMoreMenuOpen((v) => !v)}
+              title="Mais opções"
+              aria-label="Mais opções"
+              aria-expanded={moreMenuOpen}
+            >
+              <MoreHorizontal size={17} />
+            </button>
+            {moreMenuOpen && (
+              <div className="meridian-solid-popover" role="menu" style={{ right: 0, minWidth: 180 }}>
+                <button
+                  type="button"
+                  className="top-nav-popover-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    setMigrateError('');
+                    setMigrateOpen(true);
+                  }}
+                >
+                  <Download size={14} />
+                  <span>Migrar dados</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* ==================== ABA 1: SALDO ==================== */}
-      {activeTab === 'saldo' && (
+      {/* 4 Sub-abas minimalistas (texto + linha fina embaixo da ativa) */}
+      <div className="fin-tabs" role="tablist" aria-label="Visões de Finanças" style={{ marginBottom: 18 }}>
+        {(
+          [
+            { id: 'resumo', label: 'Resumo' },
+            { id: 'extrato', label: 'Extrato' },
+            { id: 'contas', label: `Minhas Contas (${summary.igorTotalCount})` },
+            { id: 'compartilhados', label: 'Cartão & Compartilhados' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            className={`fin-tab-btn ${activeTab === tab.id ? 'active' : ''}`}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* ==================== ABA 1: RESUMO ==================== */}
+      {activeTab === 'resumo' && (
         <FinanceSaldoTab
           finance={finance}
           currentMonth={currentMonth}
           receitasPrevistas={receitasPrevistasMes}
           despesasPendentes={summary.totalIgorPendente}
           gastosMesTotal={totalGastosMes}
+          onNewExpense={() => {
+            setEditingExpense(null);
+            setModalOpen(true);
+          }}
+          onNewIncome={() => {
+            setIncomeType('extra');
+            setIncomeName('');
+            setIncomeAmount('');
+            setIncomeReceived(true);
+            setIncomeModalOpen(true);
+          }}
           onCommit={async (next, msg) => {
             await persistFinance(next);
             if (msg) showToast(msg, 'success');
@@ -743,27 +785,14 @@ export function FinancePage() {
         />
       )}
 
-      {/* ==================== ABA GASTOS DO MÊS ==================== */}
-      {activeTab === 'gastos' && (
-        <FinanceGastosMesTab
+      {/* ==================== ABA 2: EXTRATO ==================== */}
+      {activeTab === 'extrato' && (
+        <FinanceExtratoTab
           finance={finance}
           currentMonth={currentMonth}
-          onCommit={async (next, msg) => {
-            await persistFinance(next);
-            if (msg) showToast(msg, 'success');
-          }}
-        />
-      )}
-
-      {/* ==================== ABA 2: RECEITAS ==================== */}
-      {activeTab === 'receitas' && (
-        <FinanceReceitasTab
-          finance={finance}
-          currentMonth={currentMonth}
-          onCommit={async (next, msg) => {
-            await persistFinance(next);
-            if (msg) showToast(msg, 'success');
-          }}
+          incomeInfo={incomeInfo}
+          monthIncomes={monthIncomes}
+          monthExpenses={monthExpenses}
         />
       )}
 
@@ -1069,7 +1098,13 @@ export function FinancePage() {
                 type="button"
                 className="btn btn-secondary"
                 style={{ minHeight: 28, padding: '0 9px', fontSize: '0.73rem' }}
-                onClick={() => setActiveTab('receitas')}
+                onClick={() => {
+                  setIncomeType('extra');
+                  setIncomeName('');
+                  setIncomeAmount('');
+                  setIncomeReceived(true);
+                  setIncomeModalOpen(true);
+                }}
               >
                 <Plus size={12} />
                 <span>Receita</span>
@@ -1316,8 +1351,84 @@ export function FinancePage() {
         onDelete={(id, mode) => void handleDeleteExpense(id, mode)}
         initialExpense={editingExpense}
         currentMonth={currentMonth}
-        defaultTab={activeTab === 'saldo' || activeTab === 'receitas' || activeTab === 'gastos' ? 'contas' : activeTab}
+        defaultTab={activeTab === 'resumo' || activeTab === 'extrato' ? 'contas' : activeTab}
       />
+
+      {/* Modal: Nova Receita (Mensal fixa ou Avulsa/Extra) */}
+      <Dialog
+        open={incomeModalOpen}
+        onClose={() => setIncomeModalOpen(false)}
+        title="Nova Receita"
+      >
+        <form className="form-grid" onSubmit={(e) => void handleSaveNewIncome(e)}>
+          <div className="field">
+            <span className="field-label">Tipo de receita</span>
+            <div className="fin-segment">
+              <button
+                type="button"
+                className={`fin-segment-btn ${incomeType === 'fixa' ? 'active' : ''}`}
+                onClick={() => setIncomeType('fixa')}
+              >
+                Receita mensal (fixa)
+              </button>
+              <button
+                type="button"
+                className={`fin-segment-btn ${incomeType === 'extra' ? 'active' : ''}`}
+                onClick={() => setIncomeType('extra')}
+              >
+                Receita avulsa (extra)
+              </button>
+            </div>
+          </div>
+
+          {incomeType === 'extra' && (
+            <label className="field">
+              <span className="field-label">Descrição</span>
+              <input
+                type="text"
+                className="input"
+                value={incomeName}
+                onChange={(e) => setIncomeName(e.target.value)}
+                placeholder="Ex.: Freelance, Reembolso, Comissão..."
+              />
+            </label>
+          )}
+
+          <label className="field">
+            <span className="field-label">Valor (R$) *</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              className="input fin-num"
+              autoFocus
+              value={incomeAmount}
+              onChange={(e) => setIncomeAmount(e.target.value)}
+              placeholder="0,00"
+              required
+            />
+          </label>
+
+          {incomeType === 'extra' && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={incomeReceived}
+                onChange={(e) => setIncomeReceived(e.target.checked)}
+              />
+              <span>Já caiu na conta (somar em &ldquo;Em conta&rdquo;)</span>
+            </label>
+          )}
+
+          <div className="form-actions" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn btn-secondary" onClick={() => setIncomeModalOpen(false)}>
+              Cancelar
+            </button>
+            <button type="submit" className="btn btn-primary">
+              Salvar receita
+            </button>
+          </div>
+        </form>
+      </Dialog>
 
       {/* Modal: Importar / Migrar Dados do Financeiro Antigo */}
       <Dialog

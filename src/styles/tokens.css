@@ -6,19 +6,19 @@
 :root[data-theme='light'] {
   color-scheme: light;
 
-  /* Superfícies — Modo Claro (Branco Fosco Puro, Zero Amarelado) */
-  --bg-canvas: #FAFAFA;
+  /* Superfícies — Modo Claro (Off-white quente estilo Claude) */
+  --bg-canvas: #FAF9F5;
   --bg-surface: #FFFFFF;
-  --bg-surface-glass: rgba(255, 255, 255, 0.90);
-  --bg-elevated: #F2F3F5;
-  --bg-header: rgba(250, 250, 250, 0.92);
+  --bg-surface-glass: rgba(255, 255, 255, 0.92);
+  --bg-elevated: #F5F4EF;
+  --bg-header: rgba(250, 249, 245, 0.94);
   --bg-dock: rgba(255, 255, 255, 0.94);
   --bg-overlay: rgba(20, 21, 24, 0.42);
-  --emblem-cutout: #FAFAFA;
+  --emblem-cutout: #FAF9F5;
 
-  /* Bordas Finas e Nítidas (Flat Matte Finish) */
-  --border-subtle: rgba(17, 19, 24, 0.08);
-  --border-strong: rgba(17, 19, 24, 0.14);
+  /* Bordas Finas e Nítidas (Minimalismo aberto) */
+  --border-subtle: rgba(0, 0, 0, 0.06);
+  --border-strong: rgba(0, 0, 0, 0.11);
   --border-focus: rgba(179, 146, 93, 0.62);
 
   /* Acento Pontual em Bronze Fosco (sem tingir o fundo) */
@@ -26,11 +26,11 @@
   --accent-bronze-active: #9A7B48;
   --accent-bronze-subtle: rgba(179, 146, 93, 0.10);
 
-  /* Acabamento Flat Matte — Zero Sombras Brilhantes ou Pesadas */
+  /* Acabamento Minimalista — Sem Sombras Pesadas */
   --shadow-card: none;
-  --shadow-card-hover: 0 2px 10px rgba(17, 19, 24, 0.045);
-  --shadow-dock: 0 8px 24px -8px rgba(17, 19, 24, 0.12), 0 1px 3px rgba(17, 19, 24, 0.06);
-  --shadow-sphere: 0 6px 16px -4px rgba(17, 19, 24, 0.18);
+  --shadow-card-hover: none;
+  --shadow-dock: 0 4px 16px -6px rgba(17, 19, 24, 0.08), 0 1px 2px rgba(17, 19, 24, 0.04);
+  --shadow-sphere: 0 4px 12px -4px rgba(17, 19, 24, 0.14);
 
   /* Tipografia Grafite Fosco & Cinza Neutro */
   --text-primary: #141518;
@@ -62,8 +62,8 @@
   --radius-md: 16px;
   --radius-lg: 20px;
   --radius-bento: 22px;
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-serif: Georgia, 'Palatino Linotype', 'Book Antiqua', 'Times New Roman', serif;
+  --font-sans: 'Figtree', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: 'Newsreader', Georgia, 'Palatino Linotype', 'Book Antiqua', 'Times New Roman', serif;
 
   /* Layout Centralizado */
   --content-max-width: 960px;

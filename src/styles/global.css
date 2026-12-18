@@ -505,3 +505,44 @@ a {
   color: var(--text-secondary);
   max-width: 360px;
 }
+
+/* ==================== TIPOGRAFIA EDITORIAL & MINIMALISMO (CLAUDE-INSPIRED) ==================== */
+h1,
+h2,
+.module-title,
+.cockpit-greeting {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+
+.fin-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-tabs {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  gap: 20px !important;
+}
+
+.fin-tab-btn {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
+  padding: 10px 2px !important;
+  color: var(--text-secondary) !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+}
+
+.fin-tab-btn.active {
+  background: transparent !important;
+  color: var(--text-primary) !important;
+  border-bottom-color: var(--text-primary) !important;
+  font-weight: 600 !important;
+}
