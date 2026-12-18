@@ -465,8 +465,8 @@ export function SettingsPage() {
   const handleExportEncrypted = async (e: React.FormEvent) => {
     e.preventDefault();
     setExportError('');
-    if (exportPassword.length < 4) {
-      setExportError('Defina uma senha com pelo menos 4 caracteres.');
+    if (exportPassword.length < 8) {
+      setExportError('Defina uma senha com pelo menos 8 caracteres.');
       return;
     }
     if (exportPassword !== exportPasswordConfirm) {

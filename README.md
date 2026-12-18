@@ -1,6 +1,6 @@
 # MERIDIAN — Personal Command Center
 
-PWA local-first com sincronização criptografada em nuvem (GitHub Gist + AES-256-GCM) e custo recorrente zero.
+PWA local-first com sincronização na nuvem via Supabase (Auth + tabela `meridian_user_state` protegida por RLS), backup local criptografado (.meridian, AES-256-GCM + PBKDF2) e Android via Capacitor.
 
 - **Aplicativo no ar:** https://igrdds87-png.github.io/meridian-command-center/
 

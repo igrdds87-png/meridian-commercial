@@ -1,10 +1,13 @@
 /**
  * Camada criptográfica 100% nativa via Web Crypto API (crypto.subtle).
- * - PIN local: SHA-256 com salt aleatório local (nunca armazena PIN em texto puro).
- * - Backup .meridian: PBKDF2 (100.000 iterações, SHA-256, salt 16 bytes) + AES-256-GCM (IV 12 bytes).
+ * - PIN local: PBKDF2-SHA256 (200.000 iterações) com salt aleatório local, prefixo "v2:".
+ *   Hashes antigos (SHA-256 simples, sem prefixo) continuam sendo verificados.
+ * - Backup .meridian: PBKDF2 (600.000 iterações, SHA-256, salt 16 bytes) + AES-256-GCM (IV 12 bytes).
  */
 
-const PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_ITERATIONS = 600_000;
+const PIN_PBKDF2_ITERATIONS = 200_000;
+const PIN_HASH_V2_PREFIX = 'v2:';
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
 
@@ -48,15 +51,35 @@ export function generateSaltHex(lengthBytes = 16): string {
   return bytesToHex(buf);
 }
 
-export async function hashPinWithSalt(pin: string, salt: string): Promise<string> {
+async function hashPinLegacy(pin: string, salt: string): Promise<string> {
   const encoder = new TextEncoder();
   const data = encoder.encode(`meridian-pin-v1:${salt}:${pin}`);
   const digest = await crypto.subtle.digest('SHA-256', data);
   return bytesToHex(new Uint8Array(digest));
 }
 
+export async function hashPinWithSalt(pin: string, salt: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey('raw', encoder.encode(pin), 'PBKDF2', false, [
+    'deriveBits',
+  ]);
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: encoder.encode(`meridian-pin-v2:${salt}`),
+      iterations: PIN_PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  );
+  return PIN_HASH_V2_PREFIX + bytesToHex(new Uint8Array(bits));
+}
+
 export async function verifyPinWithSalt(pin: string, salt: string, expectedHash: string): Promise<boolean> {
-  const computed = await hashPinWithSalt(pin, salt);
+  const computed = expectedHash.startsWith(PIN_HASH_V2_PREFIX)
+    ? await hashPinWithSalt(pin, salt)
+    : await hashPinLegacy(pin, salt);
   if (computed.length !== expectedHash.length) return false;
   let diff = 0;
   for (let i = 0; i < computed.length; i += 1) {
@@ -90,8 +113,8 @@ async function deriveAesKey(password: string, salt: Uint8Array, iterations: numb
 }
 
 export async function encryptBackupPayload(payload: unknown, password: string): Promise<EncryptedBackupEnvelope> {
-  if (!password || password.length < 4) {
-    throw new Error('Defina uma senha com pelo menos 4 caracteres para proteger o backup.');
+  if (!password || password.length < 8) {
+    throw new Error('Defina uma senha com pelo menos 8 caracteres para proteger o backup.');
   }
 
   const salt = new Uint8Array(SALT_BYTES);

@@ -11,6 +11,8 @@ export function PinLockOverlay() {
   const [digits, setDigits] = useState('');
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockedUntil, setLockedUntil] = useState(0);
 
   const pinCfg = data.userPreferences.pinConfig;
   const biometricReady = Boolean(pinCfg.biometricEnabled && pinCfg.biometricCredentialId);
@@ -46,16 +48,32 @@ export function PinLockOverlay() {
       setError('Digite seu PIN de 4 a 6 dígitos.');
       return;
     }
+    const waitMs = lockedUntil - Date.now();
+    if (waitMs > 0) {
+      setError(`Muitas tentativas. Aguarde ${Math.ceil(waitMs / 1000)}s.`);
+      setDigits('');
+      return;
+    }
     primeIntroVideoForAudio();
     setChecking(true);
     setError('');
     try {
       const ok = await verifyPinWithSalt(candidate, pinCfg.salt, pinCfg.hash);
       if (ok) {
+        setFailedAttempts(0);
+        setLockedUntil(0);
         setDigits('');
         unlockSession();
       } else {
-        setError('PIN incorreto. Tente novamente.');
+        const attempts = failedAttempts + 1;
+        setFailedAttempts(attempts);
+        if (attempts >= 5) {
+          const penaltyMs = Math.min(30_000 * 2 ** Math.floor((attempts - 5) / 5), 300_000);
+          setLockedUntil(Date.now() + penaltyMs);
+          setError(`PIN incorreto. Aguarde ${Math.ceil(penaltyMs / 1000)}s para tentar de novo.`);
+        } else {
+          setError('PIN incorreto. Tente novamente.');
+        }
         setDigits('');
       }
     } finally {
