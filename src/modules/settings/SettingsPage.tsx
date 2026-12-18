@@ -629,7 +629,7 @@ export function SettingsPage() {
           <div>
             <h1 className="module-title">Configurações</h1>
             <p className="module-subtitle">
-              Nuvem criptografada Zero-Knowledge, aparência, atalhos e backups
+              Nuvem protegida por login (só a sua conta acessa os dados), aparência, atalhos e backups
             </p>
           </div>
         </div>
