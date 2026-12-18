@@ -22,6 +22,7 @@ import type { FinanceData, FinanceExpense } from '../../database/types';
 import { migrateLegacyFinanceFromCloud } from '../../services/cloudSync';
 import { FinanceExpenseItem } from './FinanceExpenseItem';
 import { FinanceExpenseModal } from './FinanceExpenseModal';
+import { FinanceGastosMesTab } from './FinanceGastosMesTab';
 import { FinancePixHud } from './FinancePixHud';
 import { FinanceReceitasTab } from './FinanceReceitasTab';
 import { FinanceSaldoTab } from './FinanceSaldoTab';
@@ -42,7 +43,7 @@ import {
   type ProjectedFinanceExpense,
 } from './financeEngine';
 
-type FinanceTab = 'saldo' | 'receitas' | 'contas' | 'compartilhados';
+type FinanceTab = 'saldo' | 'gastos' | 'receitas' | 'contas' | 'compartilhados';
 type BillFilter = 'todas' | 'pendentes' | 'pagas';
 
 function EditableIncomeRow({
@@ -244,6 +245,22 @@ export function FinancePage() {
     !Number.isNaN(Number(finance.saldoEmConta))
       ? Number(Number(finance.saldoEmConta).toFixed(2))
       : 0;
+
+  const monthDailyExpenses = useMemo(
+    () =>
+      (finance.dailyExpenses || []).filter(
+        (d) => (d.mes || (d.data || '').slice(0, 7)) === currentMonth
+      ),
+    [finance.dailyExpenses, currentMonth]
+  );
+
+  const totalGastosMes = useMemo(
+    () =>
+      Number(
+        monthDailyExpenses.reduce((acc, d) => acc + (Number(d.valor) || 0), 0).toFixed(2)
+      ),
+    [monthDailyExpenses]
+  );
 
   const receitasPrevistasMes = useMemo(
     () =>
@@ -691,6 +708,7 @@ export function FinancePage() {
           {(
             [
               { id: 'saldo', label: 'Saldo' },
+              { id: 'gastos', label: `Gastos do mês (${monthDailyExpenses.length})` },
               { id: 'receitas', label: `Receitas (${monthIncomes.length})` },
               { id: 'contas', label: `Minhas Contas (${summary.igorTotalCount})` },
               { id: 'compartilhados', label: 'Cartão & Compartilhados' },
@@ -717,6 +735,19 @@ export function FinancePage() {
           currentMonth={currentMonth}
           receitasPrevistas={receitasPrevistasMes}
           despesasPendentes={summary.totalIgorPendente}
+          gastosMesTotal={totalGastosMes}
+          onCommit={async (next, msg) => {
+            await persistFinance(next);
+            if (msg) showToast(msg, 'success');
+          }}
+        />
+      )}
+
+      {/* ==================== ABA GASTOS DO MÊS ==================== */}
+      {activeTab === 'gastos' && (
+        <FinanceGastosMesTab
+          finance={finance}
+          currentMonth={currentMonth}
           onCommit={async (next, msg) => {
             await persistFinance(next);
             if (msg) showToast(msg, 'success');
@@ -1285,7 +1316,7 @@ export function FinancePage() {
         onDelete={(id, mode) => void handleDeleteExpense(id, mode)}
         initialExpense={editingExpense}
         currentMonth={currentMonth}
-        defaultTab={activeTab === 'saldo' || activeTab === 'receitas' ? 'contas' : activeTab}
+        defaultTab={activeTab === 'saldo' || activeTab === 'receitas' || activeTab === 'gastos' ? 'contas' : activeTab}
       />
 
       {/* Modal: Importar / Migrar Dados do Financeiro Antigo */}

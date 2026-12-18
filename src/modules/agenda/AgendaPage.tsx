@@ -49,8 +49,8 @@ const CATEGORIES: CalendarEventCategory[] = [
 
 interface UnifiedAgendaItem {
   key: string;
-  origin: 'agenda' | 'faculdade' | 'lembretes' | 'financas';
-  originLabel: 'Compromisso' | 'Faculdade' | 'Lembrete' | 'Finanças';
+  origin: 'agenda' | 'faculdade' | 'lembretes' | 'financas' | 'viagem';
+  originLabel: 'Compromisso' | 'Faculdade' | 'Lembrete' | 'Finanças' | 'Viagem';
   id: string;
   title: string;
   date: string;
@@ -83,7 +83,7 @@ export function AgendaPage() {
   const [selectedDate, setSelectedDate] = useState(getTodayStr());
   const [calYear, setCalYear] = useState(() => new Date().getFullYear());
   const [calMonth, setCalMonth] = useState(() => new Date().getMonth());
-  const [originFilter, setOriginFilter] = useState<'todas' | 'agenda' | 'faculdade' | 'lembretes' | 'financas'>('todas');
+  const [originFilter, setOriginFilter] = useState<'todas' | 'agenda' | 'faculdade' | 'lembretes' | 'financas' | 'viagem'>('todas');
 
   // Modal Compromisso
   const [modalOpen, setModalOpen] = useState(false);
@@ -104,7 +104,13 @@ export function AgendaPage() {
 
   const today = getTodayStr();
 
-  // Unificação total sem duplicidade: Compromissos + Faculdade + Lembretes + Contas/Vencimentos de Finanças
+  const mods = data.userPreferences.enabledModules;
+  const faculdadeEnabled = Boolean(mods?.faculdade);
+  const viagemEnabled = Boolean(mods?.viagem);
+  const lembretesEnabled = mods?.lembretes !== false;
+  const financasEnabled = mods?.financas !== false;
+
+  // Unificação total sem duplicidade: Compromissos + Faculdade + Viagem + Lembretes + Contas/Vencimentos de Finanças
   const unifiedItems = useMemo<UnifiedAgendaItem[]>(() => {
     const list: UnifiedAgendaItem[] = [];
 
@@ -126,41 +132,102 @@ export function AgendaPage() {
       });
     }
 
-    for (const act of data.academicActivities) {
-      if (!act.date || act.status === 'Cancelado') continue;
-      list.push({
-        key: `act-${act.id}`,
-        origin: 'faculdade',
-        originLabel: 'Faculdade',
-        id: act.id,
-        title: act.title,
-        date: act.date,
-        startTime: act.time || '',
-        endTime: '',
-        allDay: !act.time,
-        category: act.type,
-        description: act.description,
-      });
+    if (faculdadeEnabled) {
+      for (const act of data.academicActivities) {
+        const targetDate = act.dueDate || act.date;
+        if (!targetDate || act.status === 'Cancelado') continue;
+        list.push({
+          key: `act-${act.id}`,
+          origin: 'faculdade',
+          originLabel: 'Faculdade',
+          id: act.id,
+          title: act.title,
+          date: targetDate,
+          startTime: act.time || '',
+          endTime: '',
+          allDay: !act.time,
+          category: act.type,
+          description: act.description,
+        });
+      }
     }
 
-    for (const rem of data.reminders) {
-      if (rem.completed || !rem.date) continue;
-      list.push({
-        key: `rem-${rem.id}`,
-        origin: 'lembretes',
-        originLabel: 'Lembrete',
-        id: rem.id,
-        title: rem.title,
-        date: rem.date,
-        startTime: rem.time || '',
-        endTime: '',
-        allDay: !rem.time,
-        category: rem.priority === 'Alta' ? 'Prioridade alta' : 'Lembrete',
-        description: rem.description,
-      });
+    if (viagemEnabled) {
+      for (const trip of data.trips || []) {
+        if (trip.departureDate && isValidDateStr(trip.departureDate)) {
+          list.push({
+            key: `trip-dep-${trip.id}`,
+            origin: 'viagem',
+            originLabel: 'Viagem',
+            id: trip.id,
+            title: `Ida: ${trip.title}${trip.destination ? ` (${trip.destination})` : ''}`,
+            date: trip.departureDate,
+            startTime: trip.departureTime || '',
+            endTime: '',
+            allDay: !trip.departureTime,
+            category: 'Viagem',
+            location: trip.origin || trip.destination || '',
+          });
+        }
+        if (trip.returnDate && isValidDateStr(trip.returnDate) && trip.returnDate !== trip.departureDate) {
+          list.push({
+            key: `trip-ret-${trip.id}`,
+            origin: 'viagem',
+            originLabel: 'Viagem',
+            id: trip.id,
+            title: `Volta: ${trip.title}`,
+            date: trip.returnDate,
+            startTime: trip.returnTime || '',
+            endTime: '',
+            allDay: !trip.returnTime,
+            category: 'Viagem',
+            location: trip.destination || '',
+          });
+        }
+        for (const day of trip.days || []) {
+          if (!day.date || !isValidDateStr(day.date)) continue;
+          for (const act of day.activities || []) {
+            const hhmm = /^\d{2}:\d{2}/.test(act.timeRange || '') ? act.timeRange.slice(0, 5) : '';
+            list.push({
+              key: `trip-act-${trip.id}-${act.id}`,
+              origin: 'viagem',
+              originLabel: 'Viagem',
+              id: act.id,
+              title: `${act.title} (${trip.title})`,
+              date: day.date,
+              startTime: hhmm,
+              endTime: '',
+              allDay: !hhmm,
+              category: act.category || 'Viagem',
+              location: act.address || '',
+              description: act.notes || '',
+            });
+          }
+        }
+      }
     }
 
-    // Projeta vencimentos de Finanças diretamente da store (Minhas Contas + Cartão + Mãe)
+    if (lembretesEnabled) {
+      for (const rem of data.reminders) {
+        if (rem.completed || !rem.date) continue;
+        list.push({
+          key: `rem-${rem.id}`,
+          origin: 'lembretes',
+          originLabel: 'Lembrete',
+          id: rem.id,
+          title: rem.title,
+          date: rem.date,
+          startTime: rem.time || '',
+          endTime: '',
+          allDay: !rem.time,
+          category: rem.priority === 'Alta' ? 'Prioridade alta' : 'Lembrete',
+          description: rem.description,
+        });
+      }
+    }
+
+    if (financasEnabled) {
+    // Projeta vencimentos de Finanças diretamente da store (Minhas Contas + Cartão + Compartilhados)
     const calMonthKey = formatMonthKey(calYear, calMonth + 1);
     const monthsToProject = new Set<string>([
       addMonths(calMonthKey, -1),
@@ -211,6 +278,7 @@ export function AgendaPage() {
         });
       }
     }
+    }
 
     return list.sort((a, b) => {
       if (a.date !== b.date) return a.date < b.date ? -1 : 1;
@@ -220,9 +288,14 @@ export function AgendaPage() {
   }, [
     data.calendarEvents,
     data.academicActivities,
+    data.trips,
     data.reminders,
     data.finance.expenses,
     data.finance.statuses,
+    faculdadeEnabled,
+    viagemEnabled,
+    lembretesEnabled,
+    financasEnabled,
     calYear,
     calMonth,
     selectedDate,

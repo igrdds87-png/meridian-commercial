@@ -193,12 +193,15 @@ export interface EnabledModulesConfig {
   viagem: boolean;
 }
 
+export type GreetingMode = 'auto' | 'male' | 'female';
+
 export interface UserPreferences {
   assistantUrl: string;
   academicPortalUrl: string;
   privacyModeDefault: boolean;
   pinConfig: PinConfig;
   userName?: string;
+  greetingMode?: GreetingMode;
   onboardingCompleted?: boolean;
   enabledModules?: EnabledModulesConfig;
   groqApiKey?: string;
@@ -280,6 +283,18 @@ export interface FinanceIncomeEntry {
   updatedAt?: number;
 }
 
+export interface FinanceDailyExpense {
+  id: string;
+  nome: string;
+  categoria: string;
+  valor: number;
+  data: string; // YYYY-MM-DD
+  mes: string; // YYYY-MM
+  observacao?: string;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
 export interface FinanceData {
   expenses: FinanceExpense[];
   incomeConfig: FinanceIncomeConfig;
@@ -289,6 +304,7 @@ export interface FinanceData {
   updatedAt?: number;
   receivables?: FinanceReceivable[];
   incomes?: FinanceIncomeEntry[];
+  dailyExpenses?: FinanceDailyExpense[];
 }
 
 export type TripActivityCategory =

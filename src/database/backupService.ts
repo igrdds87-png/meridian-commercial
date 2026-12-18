@@ -332,6 +332,8 @@ function sanitizePreferences(raw: unknown): UserPreferences {
     academicPortalUrl: isSafeHttpsUrl(portalRaw) ? portalRaw : '',
     privacyModeDefault: Boolean(p.privacyModeDefault),
     userName: userNameRaw,
+    greetingMode:
+      p.greetingMode === 'male' || p.greetingMode === 'female' ? p.greetingMode : 'auto',
     onboardingCompleted:
       typeof p.onboardingCompleted === 'boolean' ? p.onboardingCompleted : undefined,
     enabledModules: {
@@ -546,6 +548,30 @@ export function sanitizeFinanceData(raw: unknown): FinanceData {
           };
         })
     : [];
+  const dailyExpenses = Array.isArray(f.dailyExpenses)
+    ? f.dailyExpenses
+        .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === 'object'))
+        .map((d) => {
+          const dataStr = isValidDateStr(d.data) ? d.data : getTodayStr();
+          const mesStr =
+            typeof d.mes === 'string' && /^\d{4}-\d{2}$/.test(d.mes) ? d.mes : dataStr.slice(0, 7);
+          const rawVal =
+            d.valor !== undefined && d.valor !== null && !Number.isNaN(Number(d.valor))
+              ? Math.max(0, Math.round(Number(d.valor) * 100) / 100)
+              : 0;
+          return {
+            id: asCleanStr(d.id, 120) || `dexp_${Date.now()}`,
+            nome: asCleanStr(d.nome, 160) || 'Gasto',
+            categoria: asCleanStr(d.categoria, 60) || 'Outros',
+            valor: rawVal,
+            data: dataStr,
+            mes: mesStr,
+            observacao: asCleanStr(d.observacao, 300),
+            createdAt: Number(d.createdAt) || Date.now(),
+            updatedAt: Number(d.updatedAt) || Number(d.createdAt) || Date.now(),
+          };
+        })
+    : [];
   return {
     expenses,
     incomeConfig: sanitizeFinanceIncomeConfig(f.incomeConfig),
@@ -555,6 +581,7 @@ export function sanitizeFinanceData(raw: unknown): FinanceData {
     updatedAt,
     receivables,
     incomes,
+    dailyExpenses,
   };
 }
 

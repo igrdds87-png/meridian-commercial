@@ -243,6 +243,36 @@ export function TravelPage() {
   const [searchingAddress, setSearchingAddress] = useState(false);
   const nominatimTimerRef = useRef<number | null>(null);
 
+  const [originSuggestions, setOriginSuggestions] = useState<string[]>([]);
+  const [destSuggestions, setDestSuggestions] = useState<string[]>([]);
+  const originTimerRef = useRef<number | null>(null);
+  const destTimerRef = useRef<number | null>(null);
+
+  const handleCitySearch = (field: 'origin' | 'destination', val: string) => {
+    setTripForm((p) => ({ ...p, [field]: val }));
+    const timerRef = field === 'origin' ? originTimerRef : destTimerRef;
+    const setSug = field === 'origin' ? setOriginSuggestions : setDestSuggestions;
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    const q = val.trim();
+    if (q.length < 3) {
+      setSug([]);
+      return;
+    }
+    timerRef.current = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&limit=4&q=${encodeURIComponent(q)}`,
+          { headers: { Accept: 'application/json' } }
+        );
+        if (!res.ok) throw new Error('offline');
+        const list = (await res.json()) as Array<{ display_name?: string }>;
+        setSug(list.map((i) => String(i.display_name || '')).filter(Boolean));
+      } catch {
+        setSug([]);
+      }
+    }, 500);
+  };
+
   // Mala & Reservas
   const [newPackLabel, setNewPackLabel] = useState('');
   const [newPackCategory, setNewPackCategory] = useState<TripPackingCategory>('Roupas');
@@ -733,6 +763,16 @@ export function TravelPage() {
                 <div style={{ fontSize: '1.15rem', fontWeight: 600 }}>
                   {activeTrip.origin || 'A definir'}
                 </div>
+                {activeTrip.origin && (
+                  <a
+                    href={buildMapsUrl(activeTrip.origin)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)', textDecoration: 'underline' }}
+                  >
+                    Ver no Maps
+                  </a>
+                )}
               </div>
               <Plane size={18} color="var(--accent-bronze)" />
               <div style={{ textAlign: 'right' }}>
@@ -740,6 +780,16 @@ export function TravelPage() {
                 <div style={{ fontSize: '1.15rem', fontWeight: 600 }}>
                   {activeTrip.destination || activeTrip.title}
                 </div>
+                {(activeTrip.destination || activeTrip.title) && (
+                  <a
+                    href={buildMapsUrl(activeTrip.destination || activeTrip.title)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ fontSize: '0.72rem', color: 'var(--accent-bronze)', textDecoration: 'underline' }}
+                  >
+                    Ver no Maps
+                  </a>
+                )}
               </div>
             </div>
 
@@ -1412,26 +1462,76 @@ export function TravelPage() {
           </label>
 
           <div className="form-row-2">
-            <label className="field">
-              <span className="field-label">Origem</span>
+            <div className="field">
+              <span className="field-label">Cidade de origem</span>
               <input
                 type="text"
                 className="input"
                 value={tripForm.origin}
-                onChange={(e) => setTripForm((p) => ({ ...p, origin: e.target.value }))}
+                onChange={(e) => handleCitySearch('origin', e.target.value)}
                 placeholder="Ex.: São Paulo"
               />
-            </label>
-            <label className="field">
-              <span className="field-label">Destino</span>
+              {originSuggestions.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+                  {originSuggestions.map((sug) => (
+                    <button
+                      key={sug}
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{
+                        justifyContent: 'flex-start',
+                        textAlign: 'left',
+                        fontSize: '0.72rem',
+                        padding: '5px 8px',
+                        minHeight: 28,
+                        height: 'auto',
+                      }}
+                      onClick={() => {
+                        setTripForm((p) => ({ ...p, origin: sug }));
+                        setOriginSuggestions([]);
+                      }}
+                    >
+                      {sug}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="field">
+              <span className="field-label">Cidade de destino</span>
               <input
                 type="text"
                 className="input"
                 value={tripForm.destination}
-                onChange={(e) => setTripForm((p) => ({ ...p, destination: e.target.value }))}
+                onChange={(e) => handleCitySearch('destination', e.target.value)}
                 placeholder="Ex.: Maceió"
               />
-            </label>
+              {destSuggestions.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+                  {destSuggestions.map((sug) => (
+                    <button
+                      key={sug}
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{
+                        justifyContent: 'flex-start',
+                        textAlign: 'left',
+                        fontSize: '0.72rem',
+                        padding: '5px 8px',
+                        minHeight: 28,
+                        height: 'auto',
+                      }}
+                      onClick={() => {
+                        setTripForm((p) => ({ ...p, destination: sug }));
+                        setDestSuggestions([]);
+                      }}
+                    >
+                      {sug}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="form-row-2">

@@ -15,6 +15,7 @@ interface FinanceSaldoTabProps {
   currentMonth: string;
   receitasPrevistas: number;
   despesasPendentes: number;
+  gastosMesTotal?: number;
   onCommit: (next: FinanceData, toastMsg?: string) => Promise<void>;
 }
 
@@ -23,6 +24,7 @@ export function FinanceSaldoTab({
   currentMonth,
   receitasPrevistas,
   despesasPendentes,
+  gastosMesTotal = 0,
   onCommit,
 }: FinanceSaldoTabProps) {
   const saldoEmConta =
@@ -384,6 +386,15 @@ export function FinanceSaldoTab({
           <div className="fin-static-row">
             <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Pessoas me devendo (a receber)</span>
             <strong className="fin-num">+{formatCurrency(totalAReceber)}</strong>
+          </div>
+          <div className="fin-static-row">
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Dinheiro gasto no mês</span>
+            <strong className="fin-num">
+              {formatCurrency(gastosMesTotal)}
+              {saldoEmConta + gastosMesTotal > 0
+                ? ` (${Math.min(100, Math.round((gastosMesTotal / (saldoEmConta + gastosMesTotal)) * 100))}% da conta)`
+                : ''}
+            </strong>
           </div>
           <div className="fin-static-row">
             <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Contas pendentes do mês</span>

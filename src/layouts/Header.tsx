@@ -20,6 +20,7 @@ import { MeridianLogo } from '../components/MeridianLogo';
 import { DEFAULT_ASSISTANT_URL } from '../database/db';
 import { isSafeHttpsUrl } from '../services/urlValidation';
 import { formatHeaderDatePtBr, formatLocalTime } from '../utils/dates';
+import { formatUserGreeting } from '../utils/greeting';
 
 function formatQuickLabel(label: string): string {
   const lower = label.trim().toLowerCase();
@@ -303,7 +304,9 @@ export function Header() {
 
         {/* Faixa Editorial: Saudação + Data/Hora + Indicador de Pendências Atrasadas */}
         <div className="cockpit-meta-strip">
-          <div className="cockpit-greeting">{userName ? `Bem-vindo, ${userName}` : 'Bem-vindo'}</div>
+          <div className="cockpit-greeting">
+            {formatUserGreeting(userName, data.userPreferences.greetingMode)}
+          </div>
           <div className="cockpit-clock-line">
             <span>{dateLabel}</span>
             <span aria-hidden="true">·</span>

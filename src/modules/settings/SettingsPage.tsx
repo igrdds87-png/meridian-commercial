@@ -94,6 +94,9 @@ export function SettingsPage() {
 
   // Links Principais
   const [userName, setUserName] = useState(data.userPreferences.userName || '');
+  const [greetingMode, setGreetingMode] = useState<'auto' | 'male' | 'female'>(
+    data.userPreferences.greetingMode || 'auto'
+  );
   const [assistantUrl, setAssistantUrl] = useState(data.userPreferences.assistantUrl);
   const [portalUrl, setPortalUrl] = useState(data.userPreferences.academicPortalUrl);
   const [urlsError, setUrlsError] = useState('');
@@ -164,6 +167,7 @@ export function SettingsPage() {
 
   useEffect(() => {
     setUserName(data.userPreferences.userName || '');
+    setGreetingMode(data.userPreferences.greetingMode || 'auto');
     setAssistantUrl(data.userPreferences.assistantUrl);
     setPortalUrl(data.userPreferences.academicPortalUrl);
     setPinTimeout(
@@ -262,9 +266,10 @@ export function SettingsPage() {
     await saveUserPreferences({
       ...data.userPreferences,
       userName: userName.trim(),
+      greetingMode,
     });
     await refreshData();
-    showToast('Nome atualizado.', 'success');
+    showToast('Perfil atualizado.', 'success');
   };
 
   /* ==================== LINKS PRINCIPAIS ==================== */
@@ -852,9 +857,21 @@ export function SettingsPage() {
                 maxLength={80}
               />
             </label>
+            <label className="field">
+              <span className="field-label">Tratamento na saudação</span>
+              <select
+                className="input"
+                value={greetingMode}
+                onChange={(e) => setGreetingMode(e.target.value as 'auto' | 'male' | 'female')}
+              >
+                <option value="auto">Automático (pelo nome)</option>
+                <option value="male">Bem-vindo</option>
+                <option value="female">Bem-vinda</option>
+              </select>
+            </label>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button type="submit" className="btn btn-secondary">
-                Salvar nome
+                Salvar perfil
               </button>
             </div>
           </form>

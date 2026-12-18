@@ -246,6 +246,10 @@ export function mergeMeridianPayloads(
       newer.data.finance.receivables || []
     ),
     incomes: mergeById(older.data.finance.incomes || [], newer.data.finance.incomes || []),
+    dailyExpenses: mergeById(
+      older.data.finance.dailyExpenses || [],
+      newer.data.finance.dailyExpenses || []
+    ),
   };
 
   const newerPdf = newer.data.officialCalendarPdf;

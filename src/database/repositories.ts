@@ -633,6 +633,7 @@ function normalizeFinance(rawFinance?: Partial<FinanceData>): FinanceData {
     updatedAt: Number(rawFinance?.updatedAt) || 0,
     receivables: Array.isArray(rawFinance?.receivables) ? rawFinance.receivables : [],
     incomes: Array.isArray(rawFinance?.incomes) ? rawFinance.incomes : [],
+    dailyExpenses: Array.isArray(rawFinance?.dailyExpenses) ? rawFinance.dailyExpenses : [],
   };
 }
 
