@@ -951,30 +951,50 @@ export async function applyImportedBackup(
   await tx.objectStore('financeStore').put({ key: 'state', value: nextFinance });
 
   // Preserva o PIN local configurado no dispositivo atual durante importação
+  const incomingPrefs = payload.data.userPreferences;
   const nextPrefs: UserPreferences = {
-    assistantUrl: payload.data.userPreferences.assistantUrl || currentPrefs.assistantUrl,
-    academicPortalUrl: payload.data.userPreferences.academicPortalUrl || currentPrefs.academicPortalUrl,
+    assistantUrl: incomingPrefs.assistantUrl || currentPrefs.assistantUrl,
+    academicPortalUrl: incomingPrefs.academicPortalUrl || currentPrefs.academicPortalUrl,
     privacyModeDefault:
       mode === 'replace'
-        ? payload.data.userPreferences.privacyModeDefault
+        ? incomingPrefs.privacyModeDefault
         : currentPrefs.privacyModeDefault,
+    userName:
+      mode === 'replace'
+        ? incomingPrefs.userName ?? currentPrefs.userName ?? ''
+        : currentPrefs.userName || incomingPrefs.userName || '',
+    greetingMode:
+      mode === 'replace'
+        ? incomingPrefs.greetingMode ?? currentPrefs.greetingMode ?? 'auto'
+        : currentPrefs.greetingMode || incomingPrefs.greetingMode || 'auto',
+    onboardingCompleted:
+      mode === 'replace'
+        ? incomingPrefs.onboardingCompleted ?? currentPrefs.onboardingCompleted
+        : currentPrefs.onboardingCompleted ?? incomingPrefs.onboardingCompleted,
+    enabledModules:
+      mode === 'replace'
+        ? incomingPrefs.enabledModules || currentPrefs.enabledModules || DEFAULT_USER_PREFERENCES.enabledModules
+        : currentPrefs.enabledModules || incomingPrefs.enabledModules || DEFAULT_USER_PREFERENCES.enabledModules,
+    updatedAt:
+      Math.max(Number(incomingPrefs.updatedAt) || 0, Number(currentPrefs.updatedAt) || 0) ||
+      undefined,
     groqApiKey:
-      typeof payload.data.userPreferences.groqApiKey === 'string' &&
-      payload.data.userPreferences.groqApiKey.trim().length > 0
-        ? payload.data.userPreferences.groqApiKey.trim()
+      typeof incomingPrefs.groqApiKey === 'string' &&
+      incomingPrefs.groqApiKey.trim().length > 0
+        ? incomingPrefs.groqApiKey.trim()
         : currentPrefs.groqApiKey || '',
     geminiApiKey:
-      typeof payload.data.userPreferences.geminiApiKey === 'string' &&
-      payload.data.userPreferences.geminiApiKey.trim().length > 0
-        ? payload.data.userPreferences.geminiApiKey.trim()
+      typeof incomingPrefs.geminiApiKey === 'string' &&
+      incomingPrefs.geminiApiKey.trim().length > 0
+        ? incomingPrefs.geminiApiKey.trim()
         : currentPrefs.geminiApiKey || '',
     ttsExtraApiKey:
-      typeof payload.data.userPreferences.ttsExtraApiKey === 'string' &&
-      payload.data.userPreferences.ttsExtraApiKey.trim().length > 0
-        ? payload.data.userPreferences.ttsExtraApiKey.trim()
+      typeof incomingPrefs.ttsExtraApiKey === 'string' &&
+      incomingPrefs.ttsExtraApiKey.trim().length > 0
+        ? incomingPrefs.ttsExtraApiKey.trim()
         : currentPrefs.ttsExtraApiKey || '',
     ttsAzureRegion:
-      payload.data.userPreferences.ttsAzureRegion || currentPrefs.ttsAzureRegion || 'brazilsouth',
+      incomingPrefs.ttsAzureRegion || currentPrefs.ttsAzureRegion || 'brazilsouth',
     pinConfig: currentPrefs.pinConfig,
   };
   await tx.objectStore('userPreferences').put({ key: 'preferences', value: nextPrefs });

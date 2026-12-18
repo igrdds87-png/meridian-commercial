@@ -175,7 +175,13 @@ export function SettingsPage() {
         ? data.userPreferences.pinConfig.inactivityMinutes
         : 10
     );
-  }, [data.userPreferences]);
+  }, [
+    data.userPreferences.userName,
+    data.userPreferences.greetingMode,
+    data.userPreferences.assistantUrl,
+    data.userPreferences.academicPortalUrl,
+    data.userPreferences.pinConfig.inactivityMinutes,
+  ]);
 
   /* ==================== CONTA NA NUVEM (SUPABASE) ==================== */
   const handleGoogleLogin = async () => {
