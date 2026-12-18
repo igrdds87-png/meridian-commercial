@@ -14,6 +14,8 @@ export const isSupabaseConfigured = isValidConfig;
 export const supabase: SupabaseClient | null = isValidConfig
   ? createClient(rawUrl, rawKey, {
       auth: {
+        storageKey: 'meridian_comercio_supabase_auth_v1',
+        storage: typeof window !== 'undefined' ? window.localStorage : undefined,
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,

@@ -150,7 +150,11 @@ export function OnboardingFlow() {
         onboardingCompleted: true,
       });
       await refreshData({ skipCloudPush: true });
-      void pushEncryptedSyncNow().catch(() => {});
+      try {
+        await pushEncryptedSyncNow();
+      } catch {
+        // se estiver offline, sincroniza depois automaticamente
+      }
     } finally {
       setSaving(false);
     }

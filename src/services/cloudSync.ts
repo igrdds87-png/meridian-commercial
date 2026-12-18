@@ -399,12 +399,27 @@ export function initSupabaseAuthListener(onAuthChange: (connected: boolean) => v
     }
   };
 
-  void client.auth.getSession().then(({ data }) => {
-    syncMetaFromUser(data.session?.user ?? null);
+  void client.auth.getSession().then(async ({ data }) => {
+    if (data.session?.user) {
+      syncMetaFromUser(data.session.user);
+      return;
+    }
+    try {
+      const refreshed = await client.auth.refreshSession();
+      if (refreshed.data.session?.user) {
+        syncMetaFromUser(refreshed.data.session.user);
+      }
+    } catch {
+      // mantém estado local se offline
+    }
   });
 
-  const { data: sub } = client.auth.onAuthStateChange((_event, session) => {
-    syncMetaFromUser(session?.user ?? null);
+  const { data: sub } = client.auth.onAuthStateChange((event, session) => {
+    if (session?.user) {
+      syncMetaFromUser(session.user);
+    } else if (event === 'SIGNED_OUT') {
+      syncMetaFromUser(null);
+    }
   });
 
   let removeAppUrlListener: (() => void) | null = null;
