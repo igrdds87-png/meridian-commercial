@@ -93,6 +93,7 @@ export function MeridianIntroSplash({
   const fadingRef = useRef(false);
   const fadeTimerRef = useRef<number | null>(null);
   const startedPlayingRef = useRef(false);
+  const lastStartedRunIdRef = useRef<number | null>(null);
 
   const [fadingOut, setFadingOut] = useState(false);
   const [videoVisible, setVideoVisible] = useState(false);
@@ -187,6 +188,7 @@ export function MeridianIntroSplash({
     if (!active) {
       fadingRef.current = false;
       startedPlayingRef.current = false;
+      lastStartedRunIdRef.current = null;
       setFadingOut(false);
       setAwaiting(false);
       if (fadeTimerRef.current != null) {
@@ -214,10 +216,11 @@ export function MeridianIntroSplash({
         setVideoVisible(true);
       }
 
-      if (!vid.paused && !vid.muted) {
+      if (lastStartedRunIdRef.current === runId || !vid.paused) {
         startedPlayingRef.current = true;
         setVideoVisible(true);
       } else {
+        lastStartedRunIdRef.current = runId;
         try {
           vid.currentTime = 0;
         } catch {

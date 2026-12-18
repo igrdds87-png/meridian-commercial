@@ -25,6 +25,7 @@ const LAST_ACTIVE_FLAG = 'meridian_comercio_last_active_v1';
 const LAST_UNLOCKED_FLAG = 'meridian_comercio_last_unlocked_at_v1';
 const THEME_PREF_FLAG = 'meridian_comercio_theme_pref_v1';
 const INTRO_ENABLED_FLAG = 'meridian_comercio_intro_enabled_v1';
+const INTRO_PLAYED_SESSION_FLAG = 'meridian_comercio_intro_played_session_v1';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
@@ -138,7 +139,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   const [cloudError, setCloudError] = useState('');
   const [introEnabled, setIntroEnabledState] = useState<boolean>(() => readStoredIntroEnabled());
-  const [introActive, setIntroActive] = useState<boolean>(() => readStoredIntroEnabled());
+  const [introActive, setIntroActive] = useState<boolean>(() => {
+    if (!readStoredIntroEnabled()) return false;
+    try {
+      if (sessionStorage.getItem(INTRO_PLAYED_SESSION_FLAG) === '1') return false;
+      sessionStorage.setItem(INTRO_PLAYED_SESSION_FLAG, '1');
+    } catch {
+      // ignore
+    }
+    return true;
+  });
   const [introRunId, setIntroRunId] = useState(1);
 
   const setIntroEnabled = useCallback((val: boolean) => {
