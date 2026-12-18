@@ -146,7 +146,12 @@ export function FinanceExtratoTab({
     }
 
     for (const exp of monthExpenses) {
-      const dayStr = String(exp.diaVencimento ?? 1).padStart(2, '0');
+      const [yy, mm] = currentMonth.split('-').map(Number);
+      const lastDayOfMonth = new Date(yy, mm, 0).getDate();
+      const dayStr = String(Math.min(Math.max(Number(exp.diaVencimento) || 1, 1), lastDayOfMonth)).padStart(
+        2,
+        '0'
+      );
       const tipoLabel =
         exp.tipo === 'cartao'
           ? 'Cartão'

@@ -1696,7 +1696,7 @@ export function SettingsPage() {
           padding: '8px 0 18px',
         }}
       >
-        Versão v{__APP_VERSION__} · Build {__BUILD_TIME__}
+        Versão v{__APP_VERSION__}-code · Build {__BUILD_TIME__}
       </div>
     </div>
   );

@@ -108,11 +108,18 @@ export function splitCurrencyParts(value: number): { main: string; cents: string
 
 export function parseCurrencyInput(raw: string | number): number {
   if (typeof raw === 'number') return Number.isFinite(raw) ? Math.max(0, raw) : 0;
-  const cleaned = String(raw || '')
+  let cleaned = String(raw || '')
     .trim()
     .replace(/R\$\s?/gi, '')
-    .replace(/\./g, '')
-    .replace(',', '.');
+    .replace(/\s/g, '');
+  if (cleaned.includes(',')) {
+    // Formato brasileiro: 1.234,56 -> pontos são milhar, vírgula é decimal
+    cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+    // 1.500 ou 1.234.567 -> milhar sem decimais
+    cleaned = cleaned.replace(/\./g, '');
+  }
+  // Caso restante (ex.: 10.5 vindo de teclado numérico): o ponto é o decimal
   const parsed = parseFloat(cleaned);
   return Number.isFinite(parsed) ? Math.max(0, Math.round(parsed * 100) / 100) : 0;
 }
