@@ -37,8 +37,8 @@ jobs:
       - name: Publish to gh-pages
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git clone --depth 1 --branch gh-pages "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" /tmp/pages
           find /tmp/pages -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           cp -a dist/. /tmp/pages/
