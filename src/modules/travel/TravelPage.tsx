@@ -646,7 +646,7 @@ export function TravelPage() {
     });
   };
 
-  const handleBudgetMove = async (e: React.FormEvent) => {
+  const handleCashMove = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!moveMode) return;
     const amount = Math.round(parseCurrencyInput(moveAmount) * 100) / 100;
@@ -654,9 +654,9 @@ export function TravelPage() {
       showToast('Informe um valor maior que zero.', 'warning');
       return;
     }
-    const current = Number(activeTrip.budget) || 0;
+    const current = Number(activeTrip.savedAmount) || 0;
     if (moveMode === 'remove' && amount > current) {
-      showToast(`Você só tem ${formatCurrency(current)} no orçamento para retirar.`, 'warning');
+      showToast(`Você só tem ${formatCurrency(current)} guardado para retirar.`, 'warning');
       return;
     }
     const next = Math.round((moveMode === 'add' ? current + amount : current - amount) * 100) / 100;
@@ -672,10 +672,28 @@ export function TravelPage() {
     setMoveAmount('');
     setMoveNote('');
     await persistTrip(
-      { ...activeTrip, budget: next, budgetMoves: [move, ...(activeTrip.budgetMoves || [])] },
-      `${formatCurrency(amount)} ${done} orçamento. Novo total: ${formatCurrency(next)}.`
+      { ...activeTrip, savedAmount: next, cashMoves: [move, ...(activeTrip.cashMoves || [])] },
+      `${formatCurrency(amount)} ${done} dinheiro da viagem. Agora você tem ${formatCurrency(next)}.`
     );
   };
+
+  // Correção da 2.4.0: o botão mexia no orçamento por engano. Devolve o orçamento e passa o valor para "dinheiro que temos".
+  const legacyMoves = activeTrip.budgetMoves;
+  useEffect(() => {
+    if (!legacyMoves || legacyMoves.length === 0) return;
+    const net = legacyMoves.reduce((acc, m) => acc + (m.type === 'add' ? m.amount : -m.amount), 0);
+    const fixedBudget = Math.max(0, Math.round(((Number(activeTrip.budget) || 0) - net) * 100) / 100);
+    const { budgetMoves: _old, ...rest } = activeTrip;
+    void _old;
+    void saveTrip({
+      ...rest,
+      budget: fixedBudget,
+      savedAmount: Math.max(0, Math.round(((Number(activeTrip.savedAmount) || 0) + net) * 100) / 100),
+      cashMoves: [...(activeTrip.cashMoves || []), ...legacyMoves],
+      updatedAt: Date.now(),
+    }).then(() => refreshData());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTrip.id, legacyMoves?.length]);
 
   /* ==================== CÁLCULOS HOME ==================== */
   const countdownText = useMemo(
@@ -703,6 +721,9 @@ export function TravelPage() {
   const travelers = Math.max(1, Number(activeTrip.travelers) || 1);
   const budgetPct = budget > 0 ? Math.min(100, Math.round((totalSpent / budget) * 100)) : 0;
   const budgetBalance = Math.round((budget - totalSpent) * 100) / 100;
+  const savedAmount = Number(activeTrip.savedAmount) || 0;
+  const cashBalance = Math.round((savedAmount - totalSpent) * 100) / 100;
+  const cashMissing = Math.round((budget - savedAmount) * 100) / 100;
   const expenseItems = useMemo(() => {
     const items: Array<{ id: string; title: string; sub: string; amount: number; extraId?: string }> = [];
     for (const d of activeTrip.days) {
@@ -946,62 +967,80 @@ export function TravelPage() {
 
             {budget > 0 && (
               <div style={{ marginTop: 10, fontSize: '0.8rem', color: budgetBalance < 0 ? 'var(--status-danger, #b3402f)' : 'var(--text-secondary)' }}>
-                {budgetBalance < 0 ? 'Passou do orçamento em ' : 'Ainda sobra '}
+                {budgetBalance < 0 ? 'Passou do orçamento em ' : 'Ainda cabe no orçamento '}
                 <strong className="fin-num">{formatCurrency(Math.abs(budgetBalance))}</strong>
               </div>
             )}
 
-            <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                style={{ minHeight: 36, fontSize: '0.82rem' }}
-                aria-pressed={moveMode === 'add'}
-                onClick={() => setMoveMode(moveMode === 'add' ? null : 'add')}
-              >
-                <Plus size={14} /> Adicionar dinheiro
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                style={{ minHeight: 36, fontSize: '0.82rem' }}
-                aria-pressed={moveMode === 'remove'}
-                onClick={() => setMoveMode(moveMode === 'remove' ? null : 'remove')}
-                disabled={budget <= 0}
-              >
-                <Minus size={14} /> Retirar
-              </button>
-            </div>
+            <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border-subtle, var(--border-strong))' }}>
+              <span className="fin-eyebrow">Dinheiro que temos</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 6, gap: 12, flexWrap: 'wrap' }}>
+                <strong className="fin-num" style={{ fontSize: '1.25rem' }}>{formatCurrency(savedAmount)}</strong>
+                {budget > 0 && (
+                  <span className="fin-num" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    {cashMissing > 0 ? `faltam ${formatCurrency(cashMissing)} para o orçamento` : 'já cobre o orçamento'}
+                  </span>
+                )}
+              </div>
+              {savedAmount > 0 && (
+                <div style={{ marginTop: 6, fontSize: '0.8rem', color: cashBalance < 0 ? 'var(--status-danger, #b3402f)' : 'var(--text-secondary)' }}>
+                  {cashBalance < 0 ? 'Os gastos passam do que você tem em ' : 'Depois dos gastos ainda sobra '}
+                  <strong className="fin-num">{formatCurrency(Math.abs(cashBalance))}</strong>
+                </div>
+              )}
 
-            {moveMode && (
-              <form
-                onSubmit={(e) => void handleBudgetMove(e)}
-                style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}
-              >
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  className="input fin-num"
-                  style={{ flex: '1 1 110px' }}
-                  placeholder="Valor (R$)"
-                  aria-label={moveMode === 'add' ? 'Valor a adicionar' : 'Valor a retirar'}
-                  value={moveAmount}
-                  onChange={(e) => setMoveAmount(e.target.value)}
-                  autoFocus
-                />
-                <input
-                  type="text"
-                  className="input"
-                  style={{ flex: '2 1 150px' }}
-                  placeholder="Observação (opcional)"
-                  value={moveNote}
-                  onChange={(e) => setMoveNote(e.target.value)}
-                />
-                <button type="submit" className="btn btn-primary" style={{ minHeight: 38 }}>
-                  {moveMode === 'add' ? 'Adicionar' : 'Retirar'}
+              <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ minHeight: 36, fontSize: '0.82rem' }}
+                  aria-pressed={moveMode === 'add'}
+                  onClick={() => setMoveMode(moveMode === 'add' ? null : 'add')}
+                >
+                  <Plus size={14} /> Adicionar dinheiro
                 </button>
-              </form>
-            )}
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ minHeight: 36, fontSize: '0.82rem' }}
+                  aria-pressed={moveMode === 'remove'}
+                  onClick={() => setMoveMode(moveMode === 'remove' ? null : 'remove')}
+                  disabled={savedAmount <= 0}
+                >
+                  <Minus size={14} /> Retirar
+                </button>
+              </div>
+
+              {moveMode && (
+                <form
+                  onSubmit={(e) => void handleCashMove(e)}
+                  style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}
+                >
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    className="input fin-num"
+                    style={{ flex: '1 1 110px' }}
+                    placeholder="Valor (R$)"
+                    aria-label={moveMode === 'add' ? 'Valor a adicionar' : 'Valor a retirar'}
+                    value={moveAmount}
+                    onChange={(e) => setMoveAmount(e.target.value)}
+                    autoFocus
+                  />
+                  <input
+                    type="text"
+                    className="input"
+                    style={{ flex: '2 1 150px' }}
+                    placeholder="Observação (opcional)"
+                    value={moveNote}
+                    onChange={(e) => setMoveNote(e.target.value)}
+                  />
+                  <button type="submit" className="btn btn-primary" style={{ minHeight: 38 }}>
+                    {moveMode === 'add' ? 'Adicionar' : 'Retirar'}
+                  </button>
+                </form>
+              )}
+            </div>
           </section>
 
           {/* Próximo no Roteiro */}
@@ -1294,24 +1333,27 @@ export function TravelPage() {
                 </strong>
               </div>
               <div>
-                <span className="fin-eyebrow">Gasto</span>
+                <span className="fin-eyebrow">Temos</span>
                 <strong className="fin-num" style={{ display: 'block', marginTop: 6, fontSize: '1.05rem' }}>
-                  {formatCurrency(totalSpent)}
+                  {formatCurrency(savedAmount)}
                 </strong>
               </div>
               <div>
-                <span className="fin-eyebrow">{budgetBalance < 0 ? 'Passou' : 'Sobra'}</span>
-                <strong
-                  className="fin-num"
-                  style={{ display: 'block', marginTop: 6, fontSize: '1.05rem', color: budgetBalance < 0 ? 'var(--status-danger, #b3402f)' : undefined }}
-                >
-                  {budget > 0 ? formatCurrency(Math.abs(budgetBalance)) : '—'}
+                <span className="fin-eyebrow">Gasto</span>
+                <strong className="fin-num" style={{ display: 'block', marginTop: 6, fontSize: '1.05rem' }}>
+                  {formatCurrency(totalSpent)}
                 </strong>
               </div>
             </div>
             {budget > 0 && (
               <div className="fin-flow-track" style={{ marginTop: 14 }}>
                 <div className="fin-flow-paid" style={{ width: `${budgetPct}%` }} />
+              </div>
+            )}
+            {savedAmount > 0 && (
+              <div style={{ marginTop: 10, fontSize: '0.8rem', color: cashBalance < 0 ? 'var(--status-danger, #b3402f)' : 'var(--text-secondary)' }}>
+                {cashBalance < 0 ? 'Os gastos passam do que você tem em ' : 'Depois dos gastos ainda sobra '}
+                <strong className="fin-num">{formatCurrency(Math.abs(cashBalance))}</strong>
               </div>
             )}
             {travelers > 1 && totalSpent > 0 && (
@@ -1412,11 +1454,11 @@ export function TravelPage() {
             )}
           </section>
 
-          {(activeTrip.budgetMoves || []).length > 0 && (
+          {(activeTrip.cashMoves || []).length > 0 && (
             <section className="card fin-panel" style={{ padding: 20 }}>
               <span className="fin-eyebrow">Dinheiro adicionado e retirado</span>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
-                {(activeTrip.budgetMoves || []).slice(0, 15).map((m) => (
+                {(activeTrip.cashMoves || []).slice(0, 15).map((m) => (
                   <div
                     key={m.id}
                     style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 10px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-elevated)', fontSize: '0.84rem' }}
