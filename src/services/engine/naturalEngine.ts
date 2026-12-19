@@ -6,6 +6,7 @@ import { parseWhen } from './dateTimeParser';
 import { normalizePtBr, fold } from './textNormalizer';
 import { speech } from './responseGenerator';
 import { recordCommands, recordModule } from './recordCommands';
+import { answerReminderQuestion } from './reminderQuery';
 import { financeCommands } from './financeCommands';
 import { tripCommands } from './tripCommands';
 import { ask, confirm, context, dateRange, fail, ordinal, present, type Reference } from './naturalShared';
@@ -86,7 +87,16 @@ export async function processNaturalCommand(raw: string, advancing=false): Promi
     const financial=/\b(?:despesas?|contas?|cartao|saldo|dinheiro|recebivel|recebiveis|a receber|me deve|me devendo|me pagou|parcelas?|vencimento|financas|financeiro|pix)\b/.test(n)||/^(?:entrou|entraram|saiu|sairam|comprei|gastei|recebi|saquei|depositei|some |somar )/.test(n)||(/^(?:cadastre|registre|adicione|crie|lance)/.test(n)&&/reais|fixa mensal|fixo mensal/.test(n));
     const travel=/\b(?:viagem|roteiro|passeio|bloco|museu|almoco)\b/.test(n)||/\b(?:primeiro|segundo|terceiro|quarto|quinto|sexto|setimo|oitavo|nono|decimo) dia\b/.test(n);
     let outcome:Outcome|null=null;
-    if(explicitRecord&&!financial&&!travel)outcome=await recordCommands(raw,now);
+    if(!financial&&!travel){
+      const snap=await repo.loadAllData({readOnly:true});
+      const answer=answerReminderQuestion(raw,snap,now);
+      if(answer){
+        context.results=answer.refs.map(r=>({module:'reminder' as const,id:r.id,label:r.label,detail:r.detail}));context.cursor=context.results.length;context.module='reminder';
+        outcome={reply:answer.reply};
+      }
+    }
+    if(outcome){/* respondido em linguagem natural */}
+    else if(explicitRecord&&!financial&&!travel)outcome=await recordCommands(raw,now);
     else if(financial)outcome=await financeCommands(raw,now);
     else if(travel)outcome=await tripCommands(raw,now);
     else if(context.module&&/^(?:e |so |os |as |quanto |qual |mude|muda|altere|edite|troque|passe|mova|essa|esse|ele |ela |sao |estou na|comecando|o semestre|a turma|o professor|prioridade|responsavel|categoria|valor|horario|local|endereco|prazo|descricao|observacao|titulo|nome|status|semestre|turma|professor|no |na |anote|acrescente|reserve|conclua|comecei|ja entreguei|cancele|exclua|apague)/.test(n)){
