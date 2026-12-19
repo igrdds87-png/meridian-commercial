@@ -677,72 +677,43 @@ export function TravelPage() {
     );
   };
 
-  // Correção da 2.4.0: o botão mexia no orçamento por engano. Devolve o orçamento e passa o valor para "dinheiro que temos".
-  const legacyMoves = activeTrip.budgetMoves;
-  useEffect(() => {
-    if (!legacyMoves || legacyMoves.length === 0) return;
-    const net = legacyMoves.reduce((acc, m) => acc + (m.type === 'add' ? m.amount : -m.amount), 0);
-    const fixedBudget = Math.max(0, Math.round(((Number(activeTrip.budget) || 0) - net) * 100) / 100);
-    const { budgetMoves: _old, ...rest } = activeTrip;
-    void _old;
-    void saveTrip({
-      ...rest,
-      budget: fixedBudget,
-      savedAmount: Math.max(0, Math.round(((Number(activeTrip.savedAmount) || 0) + net) * 100) / 100),
-      cashMoves: [...(activeTrip.cashMoves || []), ...legacyMoves],
-      updatedAt: Date.now(),
-    }).then(() => refreshData());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTrip.id, legacyMoves?.length]);
-
   /* ==================== CÁLCULOS HOME ==================== */
   const countdownText = useMemo(
     () => computeCountdown(activeTrip.departureDate, activeTrip.returnDate),
     [activeTrip.departureDate, activeTrip.returnDate]
   );
 
-  const itinerarySpent = useMemo(() => {
-    let total = 0;
-    for (const d of activeTrip.days) {
-      for (const a of d.activities) {
-        total += extractActivityNumericCost(a);
-      }
-    }
-    return Math.round(total * 100) / 100;
-  }, [activeTrip.days]);
-
   const extraSpent = useMemo(
     () => Math.round(extraExpenses.reduce((acc, x) => acc + (Number(x.amount) || 0), 0) * 100) / 100,
     [extraExpenses]
   );
 
-  const totalSpent = Math.round((itinerarySpent + extraSpent) * 100) / 100;
   const budget = Number(activeTrip.budget) || 0;
   const travelers = Math.max(1, Number(activeTrip.travelers) || 1);
-  const budgetPct = budget > 0 ? Math.min(100, Math.round((totalSpent / budget) * 100)) : 0;
-  const budgetBalance = Math.round((budget - totalSpent) * 100) / 100;
   const savedAmount = Number(activeTrip.savedAmount) || 0;
-  const cashBalance = Math.round((savedAmount - totalSpent) * 100) / 100;
-  const cashMissing = Math.round((budget - savedAmount) * 100) / 100;
-  const expenseItems = useMemo(() => {
-    const items: Array<{ id: string; title: string; sub: string; amount: number; extraId?: string }> = [];
+  const goalMissing = Math.round((budget - savedAmount) * 100) / 100; // > 0: falta; < 0: passou da meta
+  const goalPct = budget > 0 ? Math.min(100, Math.round((savedAmount / budget) * 100)) : 0;
+  const goalReached = budget > 0 && goalMissing <= 0;
+  const cashBalance = Math.round((savedAmount - extraSpent) * 100) / 100;
+  // Gastos de verdade (lançados) e o que está previsto nas atividades do roteiro (estimativa, não conta como gasto).
+  const spentItems = useMemo(
+    () =>
+      extraExpenses
+        .filter((x) => Number(x.amount) > 0)
+        .map((x) => ({ id: x.id, title: x.title, sub: x.date ? formatBrDate(x.date) : 'Gasto lançado', amount: Number(x.amount) }))
+        .sort((a, b) => b.amount - a.amount),
+    [extraExpenses]
+  );
+  const plannedItems = useMemo(() => {
+    const items: Array<{ id: string; title: string; sub: string; amount: number }> = [];
     for (const d of activeTrip.days) {
       for (const a of d.activities) {
         const amount = extractActivityNumericCost(a);
-        if (amount > 0) {
-          const dayName = d.title && d.title !== `Dia ${d.dayNumber}` ? ` · ${d.title}` : '';
-          items.push({ id: `act-${a.id}`, title: a.title, sub: `Roteiro · Dia ${d.dayNumber}${dayName}`, amount });
-        }
-      }
-    }
-    for (const x of extraExpenses) {
-      const amount = Number(x.amount) || 0;
-      if (amount > 0) {
-        items.push({ id: x.id, title: x.title, sub: `Gasto extra${x.date ? ' · ' + formatBrDate(x.date) : ''}`, amount, extraId: x.id });
+        if (amount > 0) items.push({ id: `act-${a.id}`, title: a.title, sub: `Dia ${d.dayNumber}`, amount });
       }
     }
     return items.sort((a, b) => b.amount - a.amount);
-  }, [activeTrip.days, extraExpenses]);
+  }, [activeTrip.days]);
 
   const nextPendingActivity = useMemo(() => {
     for (const d of activeTrip.days) {
@@ -932,115 +903,116 @@ export function TravelPage() {
             </div>
           </section>
 
-          {/* Orçamento da Viagem */}
+          {/* Dinheiro da viagem: meta (projeção) x o que já temos */}
           <section className="card fin-panel" style={{ padding: 20 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
-              <span className="fin-eyebrow">Orçamento da viagem</span>
+              <span className="fin-eyebrow">Dinheiro da viagem</span>
               <span className="fin-num" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 {travelers} {travelers === 1 ? 'viajante' : 'viajantes'}
               </span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 8, gap: 12, flexWrap: 'wrap' }}>
-              <strong className="fin-num" style={{ fontSize: '1.45rem' }}>
-                {formatCurrency(totalSpent)}
-              </strong>
-              <span className="fin-num" style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                de {budget > 0 ? formatCurrency(budget) : 'orçamento não definido'}
-              </span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 10, gap: 12, flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Já temos</div>
+                <strong className="fin-num" style={{ fontSize: '1.7rem', lineHeight: 1.1 }}>{formatCurrency(savedAmount)}</strong>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Projeção</div>
+                <span className="fin-num" style={{ fontSize: '1rem', color: 'var(--text-secondary)' }}>
+                  {budget > 0 ? formatCurrency(budget) : 'não definida'}
+                </span>
+              </div>
             </div>
 
             {budget > 0 && (
-              <div className="fin-flow-track" style={{ marginTop: 12 }}>
-                <div className="fin-flow-paid" style={{ width: `${budgetPct}%` }} />
-              </div>
-            )}
-
-            {travelers > 1 && totalSpent > 0 && (
-              <div style={{ marginTop: 10, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                Valor por pessoa ({travelers}x):{' '}
-                <strong className="fin-num" style={{ color: 'var(--text-primary)' }}>
-                  {formatCurrency(totalSpent / travelers)}
-                </strong>
-              </div>
-            )}
-
-            {budget > 0 && (
-              <div style={{ marginTop: 10, fontSize: '0.8rem', color: budgetBalance < 0 ? 'var(--status-danger, #b3402f)' : 'var(--text-secondary)' }}>
-                {budgetBalance < 0 ? 'Passou do orçamento em ' : 'Ainda cabe no orçamento '}
-                <strong className="fin-num">{formatCurrency(Math.abs(budgetBalance))}</strong>
-              </div>
-            )}
-
-            <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border-subtle, var(--border-strong))' }}>
-              <span className="fin-eyebrow">Dinheiro que temos</span>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 6, gap: 12, flexWrap: 'wrap' }}>
-                <strong className="fin-num" style={{ fontSize: '1.25rem' }}>{formatCurrency(savedAmount)}</strong>
-                {budget > 0 && (
-                  <span className="fin-num" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                    {cashMissing > 0 ? `faltam ${formatCurrency(cashMissing)} para o orçamento` : 'já cobre o orçamento'}
-                  </span>
-                )}
-              </div>
-              {savedAmount > 0 && (
-                <div style={{ marginTop: 6, fontSize: '0.8rem', color: cashBalance < 0 ? 'var(--status-danger, #b3402f)' : 'var(--text-secondary)' }}>
-                  {cashBalance < 0 ? 'Os gastos passam do que você tem em ' : 'Depois dos gastos ainda sobra '}
-                  <strong className="fin-num">{formatCurrency(Math.abs(cashBalance))}</strong>
+              <>
+                <div className="trip-goal-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={goalPct} aria-label="Progresso da meta de dinheiro">
+                  <div className={`trip-goal-fill${goalReached ? ' done' : ''}`} style={{ width: `${goalPct}%` }} />
                 </div>
-              )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
+                  <span
+                    style={{
+                      fontSize: '0.86rem',
+                      fontWeight: 600,
+                      color: goalReached ? 'var(--status-success)' : 'var(--text-primary)',
+                    }}
+                  >
+                    {goalMissing > 0 ? (
+                      <>
+                        Faltam <span className="fin-num">{formatCurrency(goalMissing)}</span> para a meta
+                      </>
+                    ) : goalMissing === 0 ? (
+                      'Meta batida na medida!'
+                    ) : (
+                      <>
+                        Meta batida! Passou <span className="fin-num">{formatCurrency(Math.abs(goalMissing))}</span>
+                      </>
+                    )}
+                  </span>
+                  <span className="fin-num" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    {Math.round((savedAmount / budget) * 100)}%
+                  </span>
+                </div>
+                {travelers > 1 && (
+                  <div style={{ marginTop: 8, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    Por pessoa ({travelers}x):{' '}
+                    <strong className="fin-num" style={{ color: 'var(--text-primary)' }}>{formatCurrency(savedAmount / travelers)}</strong>
+                    {' de '}
+                    <span className="fin-num">{formatCurrency(budget / travelers)}</span>
+                  </div>
+                )}
+              </>
+            )}
 
-              <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  style={{ minHeight: 36, fontSize: '0.82rem' }}
-                  aria-pressed={moveMode === 'add'}
-                  onClick={() => setMoveMode(moveMode === 'add' ? null : 'add')}
-                >
-                  <Plus size={14} /> Adicionar dinheiro
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  style={{ minHeight: 36, fontSize: '0.82rem' }}
-                  aria-pressed={moveMode === 'remove'}
-                  onClick={() => setMoveMode(moveMode === 'remove' ? null : 'remove')}
-                  disabled={savedAmount <= 0}
-                >
-                  <Minus size={14} /> Retirar
-                </button>
-              </div>
-
-              {moveMode && (
-                <form
-                  onSubmit={(e) => void handleCashMove(e)}
-                  style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}
-                >
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    className="input fin-num"
-                    style={{ flex: '1 1 110px' }}
-                    placeholder="Valor (R$)"
-                    aria-label={moveMode === 'add' ? 'Valor a adicionar' : 'Valor a retirar'}
-                    value={moveAmount}
-                    onChange={(e) => setMoveAmount(e.target.value)}
-                    autoFocus
-                  />
-                  <input
-                    type="text"
-                    className="input"
-                    style={{ flex: '2 1 150px' }}
-                    placeholder="Observação (opcional)"
-                    value={moveNote}
-                    onChange={(e) => setMoveNote(e.target.value)}
-                  />
-                  <button type="submit" className="btn btn-primary" style={{ minHeight: 38 }}>
-                    {moveMode === 'add' ? 'Adicionar' : 'Retirar'}
-                  </button>
-                </form>
-              )}
+            <div style={{ display: 'flex', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ minHeight: 36, fontSize: '0.82rem' }}
+                aria-pressed={moveMode === 'add'}
+                onClick={() => setMoveMode(moveMode === 'add' ? null : 'add')}
+              >
+                <Plus size={14} /> Adicionar dinheiro
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ minHeight: 36, fontSize: '0.82rem' }}
+                aria-pressed={moveMode === 'remove'}
+                onClick={() => setMoveMode(moveMode === 'remove' ? null : 'remove')}
+                disabled={savedAmount <= 0}
+              >
+                <Minus size={14} /> Retirar
+              </button>
             </div>
+
+            {moveMode && (
+              <form onSubmit={(e) => void handleCashMove(e)} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className="input fin-num"
+                  style={{ flex: '1 1 110px' }}
+                  placeholder="Valor (R$)"
+                  aria-label={moveMode === 'add' ? 'Valor a adicionar' : 'Valor a retirar'}
+                  value={moveAmount}
+                  onChange={(e) => setMoveAmount(e.target.value)}
+                  autoFocus
+                />
+                <input
+                  type="text"
+                  className="input"
+                  style={{ flex: '2 1 150px' }}
+                  placeholder="Observação (opcional)"
+                  value={moveNote}
+                  onChange={(e) => setMoveNote(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary" style={{ minHeight: 38 }}>
+                  {moveMode === 'add' ? 'Adicionar' : 'Retirar'}
+                </button>
+              </form>
+            )}
           </section>
 
           {/* Próximo no Roteiro */}
@@ -1327,51 +1299,34 @@ export function TravelPage() {
           <section className="card fin-panel" style={{ padding: 20 }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
               <div>
-                <span className="fin-eyebrow">Orçamento</span>
-                <strong className="fin-num" style={{ display: 'block', marginTop: 6, fontSize: '1.05rem' }}>
-                  {budget > 0 ? formatCurrency(budget) : '—'}
-                </strong>
-              </div>
-              <div>
-                <span className="fin-eyebrow">Temos</span>
-                <strong className="fin-num" style={{ display: 'block', marginTop: 6, fontSize: '1.05rem' }}>
-                  {formatCurrency(savedAmount)}
-                </strong>
+                <span className="fin-eyebrow">Já temos</span>
+                <strong className="fin-num" style={{ display: 'block', marginTop: 6, fontSize: '1.05rem' }}>{formatCurrency(savedAmount)}</strong>
               </div>
               <div>
                 <span className="fin-eyebrow">Gasto</span>
-                <strong className="fin-num" style={{ display: 'block', marginTop: 6, fontSize: '1.05rem' }}>
-                  {formatCurrency(totalSpent)}
+                <strong className="fin-num" style={{ display: 'block', marginTop: 6, fontSize: '1.05rem' }}>{formatCurrency(extraSpent)}</strong>
+              </div>
+              <div>
+                <span className="fin-eyebrow">{cashBalance < 0 ? 'Falta' : 'Sobra'}</span>
+                <strong
+                  className="fin-num"
+                  style={{ display: 'block', marginTop: 6, fontSize: '1.05rem', color: cashBalance < 0 ? 'var(--status-danger)' : undefined }}
+                >
+                  {formatCurrency(Math.abs(cashBalance))}
                 </strong>
               </div>
             </div>
-            {budget > 0 && (
-              <div className="fin-flow-track" style={{ marginTop: 14 }}>
-                <div className="fin-flow-paid" style={{ width: `${budgetPct}%` }} />
-              </div>
-            )}
-            {savedAmount > 0 && (
-              <div style={{ marginTop: 10, fontSize: '0.8rem', color: cashBalance < 0 ? 'var(--status-danger, #b3402f)' : 'var(--text-secondary)' }}>
-                {cashBalance < 0 ? 'Os gastos passam do que você tem em ' : 'Depois dos gastos ainda sobra '}
-                <strong className="fin-num">{formatCurrency(Math.abs(cashBalance))}</strong>
-              </div>
-            )}
-            {travelers > 1 && totalSpent > 0 && (
-              <div style={{ marginTop: 10, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            {travelers > 1 && extraSpent > 0 && (
+              <div style={{ marginTop: 12, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 Por pessoa ({travelers}x):{' '}
-                <strong className="fin-num" style={{ color: 'var(--text-primary)' }}>
-                  {formatCurrency(totalSpent / travelers)}
-                </strong>
+                <strong className="fin-num" style={{ color: 'var(--text-primary)' }}>{formatCurrency(extraSpent / travelers)}</strong>
               </div>
             )}
           </section>
 
           <section className="card fin-panel" style={{ padding: 20 }}>
             <span className="fin-eyebrow">Registrar gasto</span>
-            <form
-              onSubmit={(e) => void handleAddExtraExpense(e)}
-              style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}
-            >
+            <form onSubmit={(e) => void handleAddExtraExpense(e)} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
               <input
                 type="text"
                 className="input"
@@ -1399,23 +1354,17 @@ export function TravelPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 12 }}>
               <span className="fin-eyebrow">Gastos por item</span>
               <span className="fin-num" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                {expenseItems.length} {expenseItems.length === 1 ? 'item' : 'itens'}
+                {spentItems.length} {spentItems.length === 1 ? 'item' : 'itens'}
               </span>
             </div>
-
-            {expenseItems.length === 0 ? (
-              <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                Nenhum gasto ainda. Registre acima ou coloque valores nas atividades do roteiro.
-              </p>
+            {spentItems.length === 0 ? (
+              <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-secondary)' }}>Nenhum gasto lançado ainda. Registre acima conforme for gastando.</p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {expenseItems.map((it) => {
-                  const pct = totalSpent > 0 ? Math.round((it.amount / totalSpent) * 100) : 0;
+                {spentItems.map((it) => {
+                  const pct = extraSpent > 0 ? Math.round((it.amount / extraSpent) * 100) : 0;
                   return (
-                    <div
-                      key={it.id}
-                      style={{ padding: '10px 12px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-elevated)' }}
-                    >
+                    <div key={it.id} style={{ padding: '10px 12px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-elevated)' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontSize: '0.9rem', fontWeight: 600, overflowWrap: 'anywhere' }}>{it.title}</div>
@@ -1430,29 +1379,50 @@ export function TravelPage() {
                               </div>
                             )}
                           </div>
-                          {it.extraId && (
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              style={{ width: 28, height: 28 }}
-                              onClick={() => void handleDeleteExtraExpense(it.extraId!)}
-                              aria-label={`Remover ${it.title}`}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ width: 28, height: 28 }}
+                            onClick={() => void handleDeleteExtraExpense(it.id)}
+                            aria-label={`Remover ${it.title}`}
+                          >
+                            <Trash2 size={14} />
+                          </button>
                         </div>
                       </div>
                       <div className="fin-flow-track" style={{ marginTop: 8, height: 4 }}>
                         <div className="fin-flow-paid" style={{ width: `${pct}%` }} />
                       </div>
-                      <div style={{ marginTop: 4, fontSize: '0.7rem', color: 'var(--text-muted)' }}>{pct}% do total gasto</div>
+                      <div style={{ marginTop: 4, fontSize: '0.7rem', color: 'var(--text-muted)' }}>{pct}% do que foi gasto</div>
                     </div>
                   );
                 })}
               </div>
             )}
           </section>
+
+          {plannedItems.length > 0 && (
+            <section className="card fin-panel" style={{ padding: 20 }}>
+              <span className="fin-eyebrow">Previsto no roteiro</span>
+              <p style={{ margin: '6px 0 10px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                Valores estimados nas atividades. Não entram no gasto. Para mudar, edite a atividade no Roteiro.
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {plannedItems.map((it) => (
+                  <div
+                    key={it.id}
+                    style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 10px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-elevated)', fontSize: '0.84rem' }}
+                  >
+                    <span style={{ overflowWrap: 'anywhere' }}>
+                      {it.title}
+                      <span style={{ color: 'var(--text-muted)' }}> · {it.sub}</span>
+                    </span>
+                    <strong className="fin-num" style={{ flex: 'none' }}>{formatCurrency(it.amount)}</strong>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {(activeTrip.cashMoves || []).length > 0 && (
             <section className="card fin-panel" style={{ padding: 20 }}>
