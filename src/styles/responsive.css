@@ -3752,3 +3752,26 @@ body,
 .cockpit-clock-line {
   justify-content: center;
 }
+
+/* Microfone do assistente: ícone discreto, sem fundo, ao lado do "+" */
+.header-mic-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+.header-mic-btn:hover {
+  background-color: var(--pill-hover-bg);
+  color: var(--accent-bronze);
+}
+.header-mic-btn:focus-visible {
+  outline: 2px solid var(--accent-bronze);
+  outline-offset: 2px;
+}

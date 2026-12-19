@@ -8,6 +8,7 @@ import {
   HardDrive,
   Link2,
   Mail,
+  Mic,
   Plus,
   Settings,
   Sparkles,
@@ -219,6 +220,20 @@ export function Header() {
 
           {/* Direita: Botão "+" + Engrenagem de Configurações */}
           <div className="meridian-header-right" style={{ gap: 10 }}>
+            <button
+              type="button"
+              className="header-mic-btn"
+              onClick={() => {
+                setShortcutsOpen(false);
+                setCreateOpen(false);
+                window.dispatchEvent(new Event('meridian:voice-assistant'));
+              }}
+              aria-label="Falar com a Meridian"
+              title="Falar com a Meridian"
+            >
+              <Mic size={17} strokeWidth={1.8} />
+            </button>
+
             <div ref={createRef} style={{ position: 'relative' }}>
               <button
                 type="button"
