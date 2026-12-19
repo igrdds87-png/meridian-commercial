@@ -2,6 +2,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppProvider, useApp } from './AppContext';
 import { MeridianIntroSplash } from '../components/MeridianIntroSplash';
 import { OnboardingFlow } from '../components/OnboardingFlow';
+import { WhatsNewModal } from '../components/WhatsNewModal';
 import { AppShell } from '../layouts/AppShell';
 import { AgendaPage } from '../modules/agenda/AgendaPage';
 import { DashboardPage } from '../modules/dashboard/DashboardPage';
@@ -12,7 +13,7 @@ import { SettingsPage } from '../modules/settings/SettingsPage';
 import { TravelPage } from '../modules/travel/TravelPage';
 
 function AppRoutes() {
-  const { data, ready, cloudMeta, introEnabled, introActive, introRunId, finishIntro } = useApp();
+  const { data, ready, cloudMeta, introEnabled, introActive, introRunId, finishIntro, isLocked } = useApp();
   const showIntro = introActive;
   const mods = data.userPreferences.enabledModules;
   const financasEnabled = mods?.financas !== false;
@@ -68,6 +69,8 @@ function AppRoutes() {
           </Routes>
         </AppShell>
       )}
+
+      {ready && onboardingCompleted && <WhatsNewModal blocked={introActive || isLocked} />}
     </>
   );
 }
