@@ -365,6 +365,16 @@ export interface TripExtraExpense {
   title: string;
   amount: number;
   category?: string;
+  date?: string; // YYYY-MM-DD
+}
+
+/** Dinheiro adicionado ou retirado do orçamento da viagem. */
+export interface TripBudgetMove {
+  id: string;
+  type: 'add' | 'remove';
+  amount: number;
+  note?: string;
+  date: string; // YYYY-MM-DD
 }
 
 export interface Trip {
@@ -385,6 +395,7 @@ export interface Trip {
   packingList?: TripPackingItem[];
   reservations?: TripReservation[];
   extraExpenses?: TripExtraExpense[];
+  budgetMoves?: TripBudgetMove[];
   days: TripDay[];
   updatedAt: number;
 }
