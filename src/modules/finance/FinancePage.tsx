@@ -27,6 +27,7 @@ import { FinanceExpenseModal } from './FinanceExpenseModal';
 import { FinanceExtratoTab } from './FinanceExtratoTab';
 import { FinancePixHud } from './FinancePixHud';
 import { FinanceSaldoTab } from './FinanceSaldoTab';
+import { countsInMonthTotals } from '../../config/buildFlags';
 import {
   addMonths,
   buildStatusKey,
@@ -291,6 +292,7 @@ export function FinancePage() {
   const totalGastosMes = useMemo(() => {
     const dailySum = monthDailyExpenses.reduce((acc, d) => acc + (Number(d.valor) || 0), 0);
     const paidExpensesSum = monthExpenses
+      .filter(countsInMonthTotals)
       .filter((e) => e.pago)
       .reduce((acc, e) => acc + (Number(e.valor) || 0), 0);
     return Number((dailySum + paidExpensesSum).toFixed(2));
@@ -300,6 +302,7 @@ export function FinancePage() {
     () =>
       Number(
         monthExpenses
+          .filter(countsInMonthTotals)
           .filter((e) => !e.pago)
           .reduce((acc, e) => acc + (Number(e.valor) || 0), 0)
           .toFixed(2)

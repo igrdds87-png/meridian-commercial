@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Pencil, Trash2, Wallet } from 'lucide-react';
 import type { FinanceData, FinanceIncomeEntry } from '../../database/types';
-import { CARD_OUT_OF_EXTRATO_TOTAL } from '../../config/buildFlags';
+import { countsInMonthTotals } from '../../config/buildFlags';
 import {
   formatCurrency,
   formatMonthLabel,
@@ -210,14 +210,7 @@ export function FinanceExtratoTab({
       Number(
         rows
           .filter((r) => r.kind === 'saida')
-          .filter(
-            (r) =>
-              !(
-                CARD_OUT_OF_EXTRATO_TOTAL &&
-                r.source.type === 'expense' &&
-                r.source.expense.tipo === 'cartao'
-              )
-          )
+          .filter((r) => r.source.type !== 'expense' || countsInMonthTotals(r.source.expense))
           .reduce((acc, r) => acc + r.amount, 0)
           .toFixed(2)
       ),

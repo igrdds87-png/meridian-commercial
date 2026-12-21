@@ -5,5 +5,12 @@
  */
 export const PERSONAL_BUILD = import.meta.env.VITE_PERSONAL_BUILD === 'true';
 
-/** Versão pessoal: lançamentos de cartão continuam no extrato, mas não entram no total de saídas. */
-export const CARD_OUT_OF_EXTRATO_TOTAL = PERSONAL_BUILD;
+
+/**
+ * Versão pessoal: cartão e contas compartilhadas ficam fora dos totais do mês
+ * (projeção, "pago" e "falta pagar"). A versão oficial soma tudo, como sempre.
+ */
+export function countsInMonthTotals(exp: { tipo?: string; responsavel?: string }): boolean {
+  if (!PERSONAL_BUILD) return true;
+  return exp.tipo !== 'cartao' && exp.responsavel !== 'Compartilhado';
+}
