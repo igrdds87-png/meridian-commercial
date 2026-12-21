@@ -21,6 +21,7 @@ function formatBuildTimeSp(): string {
 }
 
 export default defineConfig(({ command }) => {
+  const personal = process.env.VITE_PERSONAL_BUILD === 'true';
   const base = command === 'build' ? (process.env.VITE_BASE_PATH || './') : '/';
 
   return {
@@ -37,8 +38,8 @@ export default defineConfig(({ command }) => {
         manifestFilename: 'manifest.webmanifest',
         includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'],
         manifest: {
-          name: 'Meridian — Personal Command Center',
-          short_name: 'Meridian',
+          name: personal ? 'Meridian Pessoal' : 'Meridian — Personal Command Center',
+          short_name: personal ? 'Meridian Pessoal' : 'Meridian',
           description: 'Central de comando pessoal local-first: agenda, lembretes, faculdade e atalhos essenciais.',
           lang: 'pt-BR',
           start_url: './',

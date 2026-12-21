@@ -34,6 +34,17 @@ jobs:
           VITE_VAPID_PUBLIC_KEY: ${{ secrets.VITE_VAPID_PUBLIC_KEY }}
         run: npm run build
 
+      - name: Build (versão pessoal, publicada em /pessoal)
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_VAPID_PUBLIC_KEY: ${{ secrets.VITE_VAPID_PUBLIC_KEY }}
+          VITE_PERSONAL_BUILD: 'true'
+        run: |
+          npm run build -- --outDir dist-pessoal
+          mkdir -p dist/pessoal
+          cp -a dist-pessoal/. dist/pessoal/
+
       - name: Publish to gh-pages
         run: |
           set -euo pipefail

@@ -1,0 +1,60 @@
+name: Build Android APK (pessoal)
+
+# O app Android só abre o site publicado (server.url), então este APK precisa ser
+# gerado UMA vez; depois recebe todas as atualizações pelo site /pessoal/.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - run: npm ci
+
+      - name: Build web and sync Capacitor Android (pessoal)
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_PERSONAL_BUILD: 'true'
+          CAP_PERSONAL: 'true'
+        run: |
+          npm run build
+          npx cap sync android
+          sed -i 's/applicationId "com.igordias.meridian"/applicationId "com.igordias.meridian.pessoal"/' android/app/build.gradle
+          sed -i 's#<string name="app_name">Meridian</string>#<string name="app_name">Meridian Pessoal</string>#' android/app/src/main/res/values/strings.xml
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meridian-pessoal-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish release (pessoal)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk MeridianPessoal.apk
+          if gh release view pessoal >/dev/null 2>&1; then
+            gh release upload pessoal MeridianPessoal.apk --clobber
+          else
+            gh release create pessoal MeridianPessoal.apk --title "Meridian Pessoal (Android)" --notes "APK da versão pessoal. Atualizações chegam pelo site /pessoal/."
+          fi
