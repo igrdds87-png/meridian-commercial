@@ -6,6 +6,22 @@ import { resetNaturalContext } from '../services/engine/naturalEngine';
 import { askMeridianAssistant } from '../services/meridianAiService';
 function renderInlineMarkdown(line: string) { return line.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g).map((tok, i) => tok.startsWith('**') ? <strong key={i}>{tok.slice(2, -2)}</strong> : tok.startsWith('*') ? <em key={i}>{tok.slice(1, -1)}</em> : tok.startsWith('`') ? <code key={i}>{tok.slice(1, -1)}</code> : <Fragment key={i}>{tok.replace(/\*\*/g, '')}</Fragment>); }
 function renderFormattedReply(text: string) { return text.split('\n').map((line, i) => { const cleaned = line.trim().replace(/^#{1,6}\s+/, '').replace(/^[-*]\s+/, '• '); return cleaned ? <div key={i} style={{ marginBottom: 2 }}>{renderInlineMarkdown(cleaned)}</div> : <div key={i} style={{ height: 6 }} />; }); }
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/** Garante o microfone uma única vez: se já está liberado não pede de novo; se foi bloqueado não insiste. */
+async function ensureMicPermission(): Promise<boolean> {
+  try {
+    const perm = await (navigator as any).permissions?.query?.({ name: 'microphone' });
+    if (perm?.state === 'granted') return true;
+    if (perm?.state === 'denied') return false;
+  } catch { /* sem Permissions API: segue para o pedido direto */ }
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) return true;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((t) => t.stop());
+    await new Promise((r) => window.setTimeout(r, 150));
+    return true;
+  } catch { return false; }
+}
 export function MeridianAssistantBar() {
   const { refreshData, showToast, setThemePref } = useApp(); const location = useLocation(); const navigate = useNavigate();
   const [open, setOpen] = useState(false), [input, setInput] = useState(''), [thinking, setThinking] = useState(false), [replyText, setReplyText] = useState(''), [understoodText, setUnderstoodText] = useState(''), [externalUrl, setExternalUrl] = useState(''), [errorText, setErrorText] = useState('');
@@ -18,6 +34,7 @@ export function MeridianAssistantBar() {
   const startListening = useCallback(() => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) { setErrorText('Este aparelho não tem reconhecimento de voz aqui. Digite o pedido.'); return; }
+    const run = () => {
     try { recRef.current?.abort(); } catch { /* ignore */ }
     const rec = new SR(); rec.lang = 'pt-BR'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
     let finalText = '';
@@ -26,6 +43,9 @@ export function MeridianAssistantBar() {
     rec.onend = () => { setListening(false); if (finalText.trim()) void handleSubmit(finalText); };
     recRef.current = rec; setErrorText(''); setReplyText(''); setListening(true);
     try { rec.start(); } catch { setListening(false); }
+    };
+    setErrorText('');
+    void ensureMicPermission().then((ok) => { if (ok) run(); else setErrorText('O microfone está bloqueado. Libere nas permissões do app ou do navegador e tente de novo.'); });
   }, [handleSubmit]);
   useEffect(() => { const h = () => { setOpen(true); startListening(); }; window.addEventListener('meridian:voice-assistant', h); return () => window.removeEventListener('meridian:voice-assistant', h); }, [startListening]);
   useEffect(() => { if (!open) { try { recRef.current?.abort(); } catch { /* ignore */ } setListening(false); } }, [open]);
