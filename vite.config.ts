@@ -83,6 +83,8 @@ export default defineConfig(({ command }) => {
           clientsClaim: true,
           skipWaiting: true,
           navigateFallback: 'index.html',
+          // A versão pessoal vive em /pessoal/ dentro do mesmo escopo: o service worker da raiz não pode servir a página dela.
+          navigateFallbackDenylist: [/\/pessoal(\/|$)/],
         },
         devOptions: {
           enabled: false,
