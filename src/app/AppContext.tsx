@@ -317,8 +317,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!silent) {
           showToast(
             res.updatedLocally
-              ? 'Dados atualizados a partir da nuvem cifrada.'
-              : 'Nuvem conectada e sincronizada (AES-256-GCM).',
+              ? 'Dados atualizados a partir da nuvem.'
+              : 'Nuvem conectada e sincronizada.',
             'success'
           );
         }
