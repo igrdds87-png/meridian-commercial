@@ -34,6 +34,13 @@ Deno.serve(async (req) => {
   }
 
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+
+  // Só o agendador interno (que conhece o segredo do cofre) pode disparar o envio.
+  const provided = req.headers.get('x-cron-secret') || '';
+  const { data: allowed } = await supabase.rpc('check_push_cron_secret', { s: provided });
+  if (allowed !== true) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
+  }
   const { date: today, hhmm: nowTime } = getSaoPauloNow();
 
   let targetUserId: string | null = null;
@@ -79,16 +86,21 @@ Deno.serve(async (req) => {
 
     for (const r of reminders) {
       if (!r || r.completed || r.deletedAt) continue;
-      if (r.date === today && r.time === nowTime) {
-        dueMessages.push({ title: `Lembrete · ${r.time}`, body: String(r.title || 'Lembrete') });
+      const rTime = r.time || '09:00';
+      if (r.date === today && rTime === nowTime) {
+        dueMessages.push({
+          title: r.time ? `Lembrete · ${r.time}` : 'Lembrete · Meridian',
+          body: String(r.title || 'Lembrete'),
+        });
       }
     }
 
     for (const ev of events) {
-      if (!ev || ev.allDay) continue;
-      if (ev.date === today && ev.startTime === nowTime) {
+      if (!ev) continue;
+      const evTime = ev.allDay ? '09:00' : ev.startTime;
+      if (ev.date === today && evTime === nowTime) {
         dueMessages.push({
-          title: `Compromisso · ${ev.startTime}`,
+          title: ev.allDay ? 'Compromisso (Dia inteiro)' : `Compromisso · ${ev.startTime}`,
           body: String(ev.title || 'Compromisso'),
         });
       }
