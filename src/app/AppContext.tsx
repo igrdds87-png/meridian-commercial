@@ -5,7 +5,7 @@ import {
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_USER_PREFERENCES,
 } from '../database/db';
-import { loadAllData, type MeridianSnapshot } from '../database/repositories';
+import { loadAllData, toggleReminderCompleted, type MeridianSnapshot } from '../database/repositories';
 import {
   initSupabaseAuthListener,
   loadCloudSyncMeta,
@@ -15,7 +15,14 @@ import {
   type CloudSyncMeta,
 } from '../services/cloudSync';
 import {
+  ensureNotificationPermissionOnOpen,
+  isNativeAlarmAvailable,
+  setAlarmListColors,
+  takeAlarmCompletions,
+} from '../services/alarmService';
+import {
   checkAndFireUpcomingNotifications,
+  rescheduleAllNotifications,
   computeOverdueSummary,
   type OverdueSummary,
 } from '../services/notificationService';
@@ -529,6 +536,63 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const timer = window.setInterval(runCheck, 60_000);
     return () => window.clearInterval(timer);
   }, [ready, data.notificationSettings, data.calendarEvents, data.reminders, data.academicActivities]);
+
+  // Alarmes e notificações: pede permissão na abertura e reagenda tudo (inclusive o que veio da nuvem).
+  useEffect(() => {
+    if (!ready) return;
+    void ensureNotificationPermissionOnOpen();
+  }, [ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    setAlarmListColors(data.reminderLists);
+    const t = window.setTimeout(() => {
+      void rescheduleAllNotifications(data.reminders, data.calendarEvents);
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [ready, data.reminders, data.reminderLists, data.calendarEvents]);
+
+  // Conclusões feitas na tela do alarme (X não conclui; "Concluir" marca o lembrete como feito).
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  useEffect(() => {
+    if (!ready || !isNativeAlarmAvailable()) return;
+    let busy = false;
+    const apply = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const ids = await takeAlarmCompletions();
+        let changed = false;
+        for (const id of ids) {
+          const rem = dataRef.current.reminders.find((r) => r.id === id && !r.completed && !r.deletedAt);
+          if (rem) {
+            try {
+              await toggleReminderCompleted(rem);
+              changed = true;
+            } catch {
+              // lembrete mudou no meio do caminho; ignora
+            }
+          }
+        }
+        if (changed) await refreshData();
+      } finally {
+        busy = false;
+      }
+    };
+    void apply();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void apply();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void apply();
+    }, 5000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.clearInterval(timer);
+    };
+  }, [ready, refreshData]);
 
   const overdueSummary = computeOverdueSummary(data.reminders, data.academicActivities);
 

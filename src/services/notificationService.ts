@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import type { AcademicActivity, CalendarEvent, NotificationSettings, Reminder } from '../database/types';
 import { addDays, getNowTimeStr, getTodayStr, timeToMinutes } from '../utils/dates';
+import { cancelReminderAlarm, scheduleReminderAlarm } from './alarmService';
 
 const notifiedSessionKeys = new Set<string>();
 const ANDROID_CHANNEL_ID = 'meridian_alerts_high';
@@ -114,6 +115,7 @@ function parseLocalDateTime(dateStr: string, timeStr?: string): Date | null {
 
 export async function cancelReminderNotification(id: string): Promise<void> {
   if (!isNativePlatform() || !id) return;
+  await cancelReminderAlarm(id);
   try {
     await LocalNotifications.cancel({
       notifications: [
@@ -130,6 +132,8 @@ export async function scheduleReminderNotification(reminder: Reminder): Promise<
   if (!isNativePlatform() || !reminder?.id) return;
   await cancelReminderNotification(reminder.id);
   if (reminder.completed || reminder.deletedAt || !reminder.date) return;
+  // Lembretes com horário viram alarme de tela cheia (Android); os demais seguem como notificação comum.
+  if (reminder.time && (await scheduleReminderAlarm(reminder))) return;
 
   const fireAt = parseLocalDateTime(reminder.date, reminder.time || '09:00');
   if (!fireAt || fireAt.getTime() <= Date.now() + 1000) return;
@@ -396,5 +400,26 @@ export function checkAndFireUpcomingNotifications(
       }
       checkTimedWindows('act', act.id, refDate, act.time, `${act.type} (Faculdade)`, act.title);
     }
+  }
+}
+
+/** Reagenda tudo que ainda vai acontecer (usado ao abrir o app e depois de sincronizar com a nuvem). */
+export async function rescheduleAllNotifications(
+  reminders: Reminder[],
+  events: CalendarEvent[]
+): Promise<void> {
+  if (!isNativePlatform()) return;
+  const now = Date.now();
+  for (const r of reminders) {
+    if (r.completed || r.deletedAt || !r.date) continue;
+    const at = parseLocalDateTime(r.date, r.time || '09:00');
+    if (!at || at.getTime() <= now + 1000) continue;
+    await scheduleReminderNotification(r);
+  }
+  for (const ev of events) {
+    if (!ev.date) continue;
+    const at = parseLocalDateTime(ev.date, ev.allDay ? '09:00' : ev.startTime || '09:00');
+    if (!at || at.getTime() <= now + 1000) continue;
+    await scheduleCalendarEventNotification(ev);
   }
 }
