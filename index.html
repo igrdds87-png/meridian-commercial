@@ -781,4 +781,8 @@ R.setAnimationLoop(()=>{const dt=Math.min(clock.getDelta(),.5);tt+=dt;
 window.hq={abreCentral,fechaCentral,S,duplas,relogio:v=>horaTeste=v,show:v=>showForcado=v,cl,teto,portas,visita,casas,ACT,HOMEACT,path,G,NX,CS,X0,Y0,aproxima,goTo,levanta,oque,TVS,tempo:v=>{modoTempo=v;ambiente()},ambiente,telao,hora:v=>{modoHora=v;ambiente()},chamar,who,me,walkMe,cam,ctl,S,panel};
 if(window.claude){sample=await claude.use('sample');db=await claude.use('db')}else db=bancoLocal();
 if(db)for(const c in S)db.collection(c).onSnapshot(q=>{const r=q.docs.map(d=>({id:d.id,...d.data()}));S[c]=c==='equipe'?Object.fromEntries(r.map(x=>[x.id,x])):r;if(c==='projetos')quadro();if(centralAberta())central_();if(c==='atas'){const u=byTs(S.atas)[0];document.getElementById('diarioB').textContent=u?.data===new Date().toLocaleDateString('en-CA')?'Central · ronda feita':'Central'}if(c==='clima')ambiente();telao();if(open&&!['TEXTAREA','INPUT','SELECT'].includes(document.activeElement?.tagName)&&!(open==='meet'&&busy))panel(open)},()=>{})
+// link público: lê só o estado da equipe (sem textos de tarefa); quem grava são as rotinas
+if(!window.claude){const K='sb_publishable_6gL1VQ6IXCndCfIWsDE6NQ_-gTB1pDk',U='https://zkpettlxgvdubhdshgpk.supabase.co/rest/v1/escritorio_equipe?select=id,estado,atualizado';
+ const puxa=async()=>{try{const r=await fetch(U,{headers:{apikey:K},cache:'no-store'});if(!r.ok)return;for(const x of await r.json())S.equipe[x.id]={estado:x.estado,atualizado:x.atualizado};telao();if(centralAberta())central_()}catch{}};
+ puxa();setInterval(puxa,15000);addEventListener('visibilitychange',()=>{if(!document.hidden)puxa()})}
 </script></body></html>
